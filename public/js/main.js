@@ -120,6 +120,26 @@ function meta(m) {
 }
 function drop(id) { const p = players.get(id); if (p) { p.avatar.dispose(); players.delete(id); } }
 
+// ---- how much phones are helped: the host decides, and only before a game starts ----
+const aids = { host: 0, now: { shoot: false, aim: true }, next: { shoot: false, aim: true }, mine: store('aids', { shoot: false, aim: true }) };
+const helped = (k) => touch.on && aids.now[k];
+function showAids() {
+  const host = net.joined && aids.host === net.id, empty = ![...players.values()].some((p) => !p.bot);
+  const name = players.get(aids.host)?.name ?? 'the host', late = aids.next.shoot !== aids.now.shoot || aids.next.aim !== aids.now.aim;
+  $('#autorow').hidden = !aids.now.shoot;
+  for (const [box, can, v] of [['#aids', !net.joined && empty, empty ? aids.mine : aids.now], ['#aids2', host, aids.next]]) {
+    $(`${box} b`).textContent = can ? 'You are the host' : `${name} is the host`;
+    $(`${box} small`).textContent = net.joined && late ? 'From the next game' : '';
+    for (const i of document.querySelectorAll(`${box} input`)) { i.checked = v[i.dataset.aid]; i.disabled = !can; }
+  }
+}
+for (const i of document.querySelectorAll('.aids input')) i.onchange = () => {
+  aids.mine = { ...(net.joined ? aids.next : aids.mine), [i.dataset.aid]: i.checked };
+  save('aids', aids.mine);
+  if (net.joined) send({ t: 'aids', a: aids.mine });
+};
+function setAids(a) { Object.assign(aids, a); showAids(); }
+
 // the game picked in the pause screen
 const wish = { mode: 'chonk', map: 'drain' };
 function showWish() {
@@ -230,8 +250,9 @@ function setGame(e) {
   hud.mode(e.mode);
   $('#now img').src = mapPic(e.map); $('#now b').textContent = MODES[e.mode].name; $('#now span').textContent = MAPS[e.map].name;
   wish.mode = e.mode; wish.map = e.map; showWish();
+  setAids(e.aids);
 }
-function intro() { hud.intro(MODES[game.mode]); }
+function intro() { hud.intro(MODES[game.mode], aids.now.shoot ? 'Phones shoot by themselves.' : ''); }
 
 function onEvent(e) {
   const mine = net.joined && e.id === net.id;
@@ -264,8 +285,8 @@ function onEvent(e) {
       break;
     }
     case 'full': net.again = false; $('#status').textContent = `Full: ${e.max} players are in. Invite friends starts a new room.`; $('#play').disabled = false; break;
-    case 'join': { const isNew = !players.has(e.id); meta(e); if (isNew && !e.bot) hud.say([players.get(e.id), ' rolled in'], false); break; }
-    case 'leave': { const p = players.get(e.id); if (p && !p.bot) hud.say([p, ' rolled away'], false); drop(e.id); break; }
+    case 'join': { const isNew = !players.has(e.id); meta(e); if (isNew && !e.bot) hud.say([players.get(e.id), ' rolled in'], false); showAids(); break; }
+    case 'leave': { const p = players.get(e.id); if (p && !p.bot) hud.say([p, ' rolled away'], false); drop(e.id); showAids(); break; }
     case 'round':
       game.phase = 'play'; game.event = null; game.results = null; game.wells = [];
       setGame(e);
@@ -277,6 +298,12 @@ function onEvent(e) {
     case 'st': Object.assign(game.st, e.s); break;
     case 'score': { const p = players.get(e.id); if (p) p.score = e.s; break; }
     case 'tally': hud.tally(e.n); break;
+    case 'aids': {
+      const was = aids.host;
+      setAids({ host: e.host, now: e.now, next: e.next });
+      if (net.joined && was && was !== e.host && e.host === net.id) hud.say(['You are the host now'], true);
+      break;
+    }
     case 'chose': { const p = players.get(e.id); if (p) hud.say([p, ` started ${MODES[e.mode].name}`], mine); break; }
     case 'trap': goals.addTrap(e, players.get(e.own)?.color ?? 0xffffff); break;
     case 'untrap': {
@@ -482,7 +509,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 
 const letGo = initTouch({
-  look: (dx, dy) => { const k = opts.sens * (me.aimWho ? 0.7 : 1); if (me.body && net.joined) turn(-dx * 0.0052 * k, -dy * 0.0046 * k); },
+  look: (dx, dy) => { const k = opts.sens * (me.aimWho && aids.now.aim ? 0.7 : 1); if (me.body && net.joined) turn(-dx * 0.0052 * k, -dy * 0.0046 * k); },
   press(a) {
     if (!net.joined) return;
     if (a === 'fire') { setRoll(false); input.fire = input.click = true; }
@@ -515,7 +542,7 @@ function aimAssist(dt) {
   if (!touch.on || !me.alive || !me.camP) return;
   const b = me.body, d = lookDir(), rest = T() - thumb.at > 0.3;
   let best = null, bs = rest ? 0.34 : 0.16;
-  if (!b.roll) for (const p of targets()) {
+  if (!b.roll && aids.now.aim) for (const p of targets()) {
     if (p.hidden || p.safe) continue;
     const v = sub(p.p, me.camP), l = len(v);
     if (l > 80 || l < 3) continue;
@@ -536,7 +563,7 @@ function tongueOn() {
   const b = me.body;
   if (!me.alive || !b || b.roll || T() < me.lickAt || game.phase !== 'play') return;
   let a = aimRay(62, true);
-  if (touch.on && !a.who && !(a.hit && a.gap < 58)) a = tongueHelp() || a;
+  if (helped('aim') && !a.who && !(a.hit && a.gap < 58)) a = tongueHelp() || a;
   if (a.who) { me.lickAt = T() + 1; send({ t: 'lick', id: a.who.id }); return; }
   if (a.hit && a.gap < 58) { b.tongue = a.p; b.grounded = false; b.air = 1; sfx.lick(b.p); }
 }
@@ -576,7 +603,7 @@ function aimRay(max = 240, all = false) {
   for (const p of targets(all)) {
     const v = sub(p.p, start), t = dot(v, d);
     if (t < 0 || t > best + p.r) continue;
-    if (len(mad(v, d, -t)) < p.r * 1.12 + 0.15 + t * (touch.on ? 0.03 : 0.006)) { best = Math.max(0.5, t - p.r * 0.4); who = p; }
+    if (len(mad(v, d, -t)) < p.r * 1.12 + 0.15 + t * (helped('aim') ? 0.03 : 0.006)) { best = Math.max(0.5, t - p.r * 0.4); who = p; }
   }
   const p = who ? lerp3(mad(start, d, best), who.p, 0.5) : mad(start, d, best);
   return { p, d, who, hit: !!hit, pl: hit?.pl, gap: dist(p, b.p) };
@@ -618,7 +645,7 @@ function tryFire() {
   const b = me.body, w = WEAPONS[me.wep], now = T();
   me.slurping = false;
   if (!me.alive || b.roll || game.phase !== 'play') { input.click = false; return; }
-  const foe = touch.on && opts.auto && !w.trap && me.aimWho && !me.aimWho.safe ? dist(me.aimWho.p, b.p) : 1e9;
+  const foe = helped('shoot') && opts.auto && !w.trap && me.aimWho && !me.aimWho.safe ? dist(me.aimWho.p, b.p) : 1e9;
   if (w.kind === 'beam') { me.slurping = input.fire || foe < 16; return; }
   if (!(input.fire || input.click || foe < Math.min(90, w.speed * w.life * 0.8))) return;
   if (now - (me.lastFire[me.wep] ?? -9) < w.rate / 1000) return;
@@ -955,7 +982,7 @@ function frame() {
 const done = { at: 0, i: 0, over: store('tips', false) };
 const TIPS = [
   [() => touch.on ? 'Left thumb: walk' : 'W A S D to walk', () => touch.on ? thumb.walked : keys.size > 0],
-  [() => touch.on ? (opts.auto ? 'Point at someone. It shoots by itself' : 'Big button: shoot') : 'Click to shoot', () => me.seq > 2 || me.slurping],
+  [() => touch.on ? (aids.now.shoot && opts.auto ? 'Point at someone. It shoots by itself' : 'Big button: shoot') : 'Click to shoot', () => me.seq > 2 || me.slurping],
   [() => touch.on ? 'Jump again in the air. A third time belly flops' : 'Space to jump. Again in the air. A third time belly flops', () => me.body && !me.body.grounded && me.body.jumps === 0],
   [() => touch.on ? 'Hold Tongue to swing from things' : 'Hold right click to swing by your tongue', () => !!me.body?.tongue || me.lickAt > 0],
 ];
@@ -977,7 +1004,7 @@ function enterGame() {
 }
 // phones start in the middle and step down by themselves if they struggle
 const startQuality = () => (opts.gfx === 'auto' ? (touch.on ? 1 : 2) : +opts.gfx);
-const joinNow = (ws = net.ws) => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', name: look.name, color: look.color, hat: look.hat, key: net.key })); };
+const joinNow = (ws = net.ws) => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', name: look.name, color: look.color, hat: look.hat, key: net.key, aids: net.again ? aids.now : aids.mine })); };
 function choices(box, list, key, make) {
   const bs = list.map((v) => {
     const b = make(v);

@@ -98,7 +98,7 @@ export class Hud {
     s.classList.remove('on'); void s.offsetWidth; s.classList.add('on');
     clearTimeout(this.hush); this.hush = setTimeout(() => s.classList.remove('on'), secs * 1000);
   }
-  intro(mode) { this.shout(mode.name, mode.how, 0xffc933, 4); }
+  intro(mode, extra) { this.shout(mode.name, `${mode.how} ${extra}`, 0xffc933, 4); }
 
   clock(left, phase, mode) {
     const s = Math.max(0, Math.ceil(left));

@@ -22,6 +22,8 @@ const freshStats = () => ({
   kills: 0, deaths: 0, selfOwn: 0, longest: 0, peak: START_MASS, snacks: 0, squish: 0, drained: 0, fired: 0, stolen: 0, swaps: 0, lava: 0,
 });
 
+const readAids = (a) => ({ shoot: a?.shoot === true, aim: a?.aim !== false });
+
 export class Room {
   constructor(name, opts = {}) {
     this.name = name;
@@ -47,6 +49,9 @@ export class Room {
     this.map = opts.map ?? 'drain';
     this.st = {}; // public state of the current game: team totals, who has the duck, and so on
     this.ball = null;
+    this.host = 0; // whoever has been here longest decides how much phones are helped
+    this.aids = { shoot: false, aim: true };
+    this.nextAids = this.aids; // changes wait for the next game, so nobody can flip them mid-fight
     this.votes = new Map();
     this.changeAt = 0;
     this.event = null;
@@ -97,14 +102,19 @@ export class Room {
     }
     if (this.players.size >= MAX_PLAYERS) this.dropBot();
     const name = String(m.name ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 14) || 'Nameless Blob';
+    const first = !this.humans.length;
+    if (first && m.aids) this.aids = this.nextAids = readAids(m.aids);
     const p = this.makePlayer({
       name,
       color: COLORS.includes(m.color) ? m.color : pick(COLORS),
       hat: HATS.includes(m.hat) ? m.hat : 'none',
     }, ws);
+    if (first) { this.host = p.id; this.emitAids(); }
     this.balanceBots();
     return p;
   }
+
+  emitAids() { this.emit('aids', { host: this.host, now: this.aids, next: this.nextAids }); }
 
   /** Their connection went away. Keep their place for a little while. */
   away(p) { p.ws = null; p.backBy = this.time + 20; p.flags = 0; p.tongue = null; p.v = [0, 0, 0]; }
@@ -139,6 +149,7 @@ export class Room {
     this.votes.delete(p.id);
     this.rule.left?.(this, p);
     this.emit('leave', { id: p.id });
+    if (p.id === this.host) { this.host = this.humans[0]?.id ?? 0; this.emitAids(); }
   }
 
   // ---- guns on the ground ----
@@ -167,6 +178,7 @@ export class Room {
   snapshotFor(p) {
     return {
       t: 'init', id: p ? p.id : 0, now: this.time, phase: this.phase, ends: this.endsAt, fill: this.fill,
+      aids: { host: this.host, now: this.aids, next: this.nextAids },
       event: this.event && { id: this.event.id, until: this.event.until }, results: this.results,
       players: [...this.players.values()].map((q) => this.meta(q)),
       food: [...this.food.values()].map((f) => [f.id, ...r2(f.p), f.m]),
@@ -181,6 +193,7 @@ export class Room {
 
   startRound() {
     useWorld(this.map);
+    this.aids = this.nextAids;
     this.phase = 'play';
     this.endsAt = this.time + (this.round ?? MODES[this.mode].len);
     this.st = {};
@@ -199,6 +212,7 @@ export class Room {
     all.forEach((p, i) => { p.stats = freshStats(); p.score = 0; p.mould = false; p.team = i % 2; });
     this.rule.start?.(this);
     this.emit('round', {
+      aids: { host: this.host, now: this.aids, next: this.nextAids },
       mode: this.mode, map: this.map, st: this.st, players: all.map((p) => this.meta(p)),
       ends: this.endsAt, food: [...this.food.values()].map((f) => [f.id, ...r2(f.p), f.m]),
     });
@@ -674,6 +688,11 @@ export class Room {
       case 'grab': this.grab(p, m.id, m.k); break;
       case 'taunt':
         if (this.time > p.tauntAt) { p.tauntAt = this.time + 0.8; this.emit('taunt', { id: p.id }); }
+        break;
+      case 'aids':
+        if (p.id !== this.host) return;
+        this.nextAids = readAids(m.a);
+        this.emitAids();
         break;
       case 'fill':
         if (Number.isInteger(m.n)) {

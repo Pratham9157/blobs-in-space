@@ -65,6 +65,7 @@
     <input id="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Your name" aria-label="Your name">
     <div id="colors" role="group" aria-label="Colour"></div>
     <div id="hats" role="group" aria-label="Hat"></div>
+    <div id="aids" class="aids"><b></b><label><input type="checkbox" data-aid="shoot"> Phones auto-shoot</label><label><input type="checkbox" data-aid="aim"> Phones get aim help</label><small></small></div>
     <button id="play" type="submit" disabled>Connecting</button>
     <button id="friends" type="button">Invite friends</button>
     <p id="status" role="status"></p>
@@ -82,11 +83,12 @@
     <h3>Play something else</h3>
     <div id="modes" class="tiles" role="group" aria-label="Game"></div>
     <div id="maps" class="tiles" role="group" aria-label="Map"></div>
+    <div id="aids2" class="aids"><b></b><label><input type="checkbox" data-aid="shoot"> Phones auto-shoot</label><label><input type="checkbox" data-aid="aim"> Phones get aim help</label><small></small></div>
     <div class="go"><p id="about"></p><button id="start" type="button">Start</button></div>
     <details id="set">
       <summary>Settings</summary>
       <div id="opts">
-        <label class="row t"><input id="auto" type="checkbox"> Shoot by itself when aimed at someone</label>
+        <label class="row t" id="autorow"><input id="auto" type="checkbox"> Shoot by itself when aimed at someone</label>
         <label class="row t"><input id="steer" type="checkbox"> Turn the view by itself while walking</label>
         <label class="t">Button size <input id="size" type="range" min="0.8" max="1.35" step="0.05"></label>
         <label>Look speed <input id="sens" type="range" min="0.2" max="3" step="0.05"></label>
