@@ -690,6 +690,7 @@ export class Room {
   // ------------------------------------------------------------ main loop
   update() {
     const now = performance.now();
+    if (!this.humans.length) { this.last = now; this.flush(); return; } // only people reading the menu: wait for somebody to play
     this.acc = Math.min(this.acc + (now - this.last) / 1000, 0.25);
     this.last = now;
     while (this.acc >= DT) { this.acc -= DT; this.tick(); }
