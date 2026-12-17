@@ -1,0 +1,21 @@
+{
+  "name": "blobs-in-space",
+  "version": "1.0.0",
+  "description": "Tiny-planet multiplayer shooter where your body is your ammo and bullets go all the way round.",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "share": "npx --yes cloudflared tunnel --url http://localhost:3000",
+    "test": "node test/sim.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "private": true,
+  "dependencies": {
+    "qrcode-generator": "^2.0.4",
+    "three": "^0.187.0",
+    "ws": "^8.23.3"
+  }
+}

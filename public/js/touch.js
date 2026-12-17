@@ -1,0 +1,108 @@
+// Thumbs: left half of the screen is a floating joystick, right half looks around.
+// Every button on the right also looks around when you drag from it, so you can shoot and aim with one thumb.
+const $ = (s) => document.querySelector(s);
+
+export const stick = { x: 0, z: 0 };
+/** When the right thumb last moved the view. While it rests, the game may help with the camera. */
+export const thumb = { at: -9, walked: false };
+// some Android phones claim they can hover, so ask about the pointer instead
+const is = (q) => matchMedia(q).matches;
+const check = () => is('(pointer: coarse)') || (navigator.maxTouchPoints > 0 && !is('(any-pointer: fine)'));
+export const touch = { on: check() };
+
+const apply = () => document.body.classList.toggle('touch', touch.on);
+apply();
+// hybrids: follow whatever the player last used
+addEventListener('pointerdown', (e) => {
+  const t = e.pointerType === 'touch';
+  if (t !== touch.on) { touch.on = t; apply(); }
+}, true);
+
+const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch { /* not allowed */ } };
+export const haptic = (ms) => { if (touch.on) buzz(ms); };
+
+/** Fullscreen, sideways, and keep the screen awake, wherever the phone allows it. */
+export async function immersive() {
+  if (!touch.on) return;
+  const el = document.documentElement;
+  try { if (!document.fullscreenElement) await (el.requestFullscreen?.({ navigationUI: 'hide' }) ?? el.webkitRequestFullscreen?.()); } catch { /* iPhone */ }
+  try { await screen.orientation?.lock?.('landscape'); } catch { /* iPhone */ }
+  try { await navigator.wakeLock?.request('screen'); } catch { /* needs https */ }
+}
+
+/** act: { look(dx, dy), press(name), release(name), pause() } */
+export function initTouch(act) {
+  const layer = $('#touch'), base = $('#stick'), knob = $('#stick i');
+  const held = new Map(); // pointerId -> { kind, x, y }
+  const R = 52;
+  let cx = 0, cy = 0;
+
+  const resetStick = () => { stick.x = stick.z = 0; base.classList.remove('on'); base.style.left = base.style.top = ''; knob.style.transform = ''; };
+  const moveStick = (x, y) => {
+    let dx = x - cx, dy = y - cy;
+    const l = Math.hypot(dx, dy);
+    if (l > R) { // the base follows a thumb that wanders off
+      cx += (dx / l) * (l - R); cy += (dy / l) * (l - R);
+      dx = (dx / l) * R; dy = (dy / l) * R;
+      base.style.left = cx + 'px'; base.style.top = cy + 'px';
+    }
+    knob.style.transform = `translate(${dx}px,${dy}px)`;
+    const k = Math.hypot(dx, dy) / R;
+    if (k < 0.16) { stick.x = stick.z = 0; return; }
+    const full = Math.min(1, (k - 0.16) / 0.5) / k;
+    thumb.walked = true;
+    stick.x = (dx / R) * full; stick.z = (-dy / R) * full;
+  };
+
+  layer.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    if (e.target.closest?.('[data-act=pause]')) return; // waits for the whole tap, or the same tap presses what appears underneath
+    e.preventDefault();
+    try { layer.setPointerCapture(e.pointerId); } catch { /* already gone */ }
+    let b = e.target.closest?.('[data-act]');
+    if (!b) { // near misses count: thumbs are wide
+      let best = 26;
+      for (const x of layer.querySelectorAll('#pad button')) {
+        const r = x.getBoundingClientRect(), d = Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) - r.width / 2;
+        if (d < best) { best = d; b = x; }
+      }
+    }
+    const name = b?.dataset.act;
+    const h = { kind: name || 'look', b, x: e.clientX, y: e.clientY };
+    if (!name && e.clientX < innerWidth * 0.45 && ![...held.values()].some((q) => q.kind === 'stick')) {
+      h.kind = 'stick';
+      cx = Math.max(R + 8, e.clientX); cy = Math.min(innerHeight - R - 8, Math.max(R + 8, e.clientY));
+      base.style.left = cx + 'px'; base.style.top = cy + 'px';
+      base.classList.add('on');
+      moveStick(e.clientX, e.clientY);
+    }
+    held.set(e.pointerId, h);
+    if (name) { b.classList.add('down'); buzz(8); act.press(name); }
+  });
+  $('#touch [data-act=pause]').addEventListener('click', () => act.pause());
+  layer.addEventListener('pointermove', (e) => {
+    const h = held.get(e.pointerId);
+    if (!h) return;
+    if (h.kind === 'stick') return moveStick(e.clientX, e.clientY);
+    const dx = e.clientX - h.x, dy = e.clientY - h.y;
+    h.x = e.clientX; h.y = e.clientY;
+    const fast = 1 + Math.min(0.9, Math.hypot(dx, dy) / 45); // flicks turn further
+    if (Math.abs(dx) + Math.abs(dy) > 1) thumb.at = performance.now() / 1000;
+    act.look(dx * fast, dy * fast);
+  });
+  const end = (e) => {
+    const h = held.get(e.pointerId);
+    if (!h) return;
+    held.delete(e.pointerId);
+    if (h.kind === 'stick') resetStick();
+    else if (h.b) { h.b.classList.remove('down'); act.release(h.kind); }
+  };
+  layer.addEventListener('pointerup', end);
+  layer.addEventListener('pointercancel', end);
+  layer.addEventListener('lostpointercapture', end);
+
+  // stop the browser from zooming, selecting and bouncing mid-fight
+  for (const t of ['gesturestart', 'dblclick', 'selectstart'])
+    document.addEventListener(t, (e) => { if (touch.on && !/INPUT|SELECT/.test(e.target.tagName)) e.preventDefault(); }, { passive: false });
+  return () => { for (const h of held.values()) if (h.b) { h.b.classList.remove('down'); act.release(h.kind); } held.clear(); resetStick(); };
+}

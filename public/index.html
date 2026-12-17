@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1030">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Blobs in Space">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/app.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="description" content="Get fat. Shoot your friends. Bullets go all the way round. A free browser game for 1 to 20 blobs.">
+<meta property="og:title" content="Blobs in Space">
+<meta property="og:description" content="Get fat. Shoot your friends. Bullets go all the way round.">
+<meta property="og:image" content="https://blobsinspace.vercel.app/pics/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<title>Blobs in Space</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+</head>
+<body class="menu">
+<canvas id="view"></canvas>
+
+<div id="touch">
+  <div id="stick"><i></i></div>
+  <button data-act="pause" aria-label="Pause and settings">II</button>
+  <button data-act="taunt" aria-label="Scream"></button>
+  <button data-act="grab" hidden><img alt=""><span>Trade</span></button>
+  <div id="pad">
+    <button data-act="fire" aria-label="Shoot"><img alt=""><u></u></button>
+    <button data-act="swap" aria-label="Switch gun"><img alt=""></button>
+    <button data-act="jump">Jump</button>
+    <button data-act="tongue">Tongue</button>
+    <button data-act="roll">Roll</button>
+  </div>
+</div>
+
+<div id="hud">
+  <div id="marks"></div>
+  <div id="floats"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="clock"><span id="time">5:00</span><div id="teams" hidden><b></b><b></b></div><strong id="job"></strong></div>
+  <div id="event"><strong></strong><span></span></div>
+  <ol id="board"></ol>
+  <div id="feed"></div>
+  <div id="scale"><b id="kg">100</b><small>kg</small></div>
+  <div id="arms"><p><b id="wname"></b> <span id="wblurb"></span></p><div id="slots"></div></div>
+  <div id="trade"><kbd>E</kbd> <span>Trade for</span> <b></b></div>
+  <div id="tip"></div>
+  <div id="shout"><h2></h2><p></p></div>
+  <div id="dead"><h2></h2><p></p></div>
+  <div id="warn"></div>
+</div>
+
+<section id="results" hidden></section>
+
+<main id="menu">
+  <header>
+    <h1><span>BLOBS</span><span>IN SPACE</span></h1>
+    <p>Get fat. Shoot your friends. Bullets go all the way round.</p>
+  </header>
+  <form id="join">
+    <input id="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Your name" aria-label="Your name">
+    <div id="colors" role="group" aria-label="Colour"></div>
+    <div id="hats" role="group" aria-label="Hat"></div>
+    <button id="play" type="submit" disabled>Connecting</button>
+    <button id="friends" type="button">Invite friends</button>
+    <p id="status" role="status"></p>
+  </form>
+  <div id="now"><img alt=""><p><b></b><span></span></p></div>
+  <aside id="invite" hidden>
+    <img alt="QR code that opens the game on a phone">
+    <div><b>Play on phones</b><p>Scan to join.</p><code></code><div id="nets"></div></div>
+  </aside>
+</main>
+
+<section id="pause" hidden>
+  <div class="card">
+    <div class="top"><button id="resume">Back in</button><button id="invite2" type="button">Invite friends</button></div>
+    <h3>Play something else</h3>
+    <div id="modes" class="tiles" role="group" aria-label="Game"></div>
+    <div id="maps" class="tiles" role="group" aria-label="Map"></div>
+    <div class="go"><p id="about"></p><button id="start" type="button">Start</button></div>
+    <details id="set">
+      <summary>Settings</summary>
+      <div id="opts">
+        <label class="row t"><input id="auto" type="checkbox"> Shoot by itself when aimed at someone</label>
+        <label class="row t"><input id="steer" type="checkbox"> Turn the view by itself while walking</label>
+        <label class="t">Button size <input id="size" type="range" min="0.8" max="1.35" step="0.05"></label>
+        <label>Look speed <input id="sens" type="range" min="0.2" max="3" step="0.05"></label>
+        <label>Volume <input id="vol" type="range" min="0" max="1" step="0.02"></label>
+        <label>Fill with bots up to <output id="filln">6</output> <input id="fill" type="range" min="0" max="20" step="1"></label>
+        <label>Graphics
+          <select id="gfx"><option value="auto">Automatic</option><option value="2">Pretty</option><option value="1">Balanced</option><option value="0">Fast</option></select>
+        </label>
+      </div>
+    </details>
+    <details>
+      <summary>Controls</summary>
+      <dl id="keys">
+        <dt class="t">Left thumb</dt><dd class="t">Walk</dd>
+        <dt class="t">Right thumb</dt><dd class="t">Look. Dragging from a button works too</dd>
+        <dt class="t">Big button</dt><dd class="t">Shoot. Hold and drag to aim</dd>
+        <dt class="t">Small gun</dt><dd class="t">Switch to your other gun</dd>
+        <dt class="t">Jump</dt><dd class="t">Again in the air for a puff, once more to belly flop</dd>
+        <dt class="t">Tongue</dt><dd class="t">Hold to swing, or yank somebody</dd>
+        <dt class="t">Roll</dt><dd class="t">Tap to start and stop. Flattens smaller blobs</dd>
+        <dt class="t">Your weight</dt><dd class="t">Tap it to scream</dd>
+        <dt>W A S D, mouse</dt><dd>Move, look, click to shoot</dd>
+        <dt>1, 2 or wheel</dt><dd>Switch gun</dd>
+        <dt>E</dt><dd>Trade for a gun on the ground</dd>
+        <dt>Space</dt><dd>Jump. Again for a puff, once more to belly flop</dd>
+        <dt>Right click</dt><dd>Tongue</dd>
+        <dt>Shift</dt><dd>Roll</dd>
+        <dt>T</dt><dd>Scream</dd>
+        <dt>Tab</dt><dd>Everyone's score</dd>
+      </dl>
+    </details>
+  </div>
+</section>
+<div id="turn"><b>Turn your phone sideways</b></div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>
