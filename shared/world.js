@@ -22,15 +22,6 @@ export const MAPS = {
     ],
     links: [[0, 4], [0, 5], [0, 3], [1, 2], [1, 5], [2, 3], [2, 4], [1, 4], [3, 5], [0, 2]],
   },
-  inside: {
-    name: 'INSIDE OUT', text: 'You live inside the planet. Look up',
-    arena: 0, seed: 77, sky: [0x0a0418, 0x24084a, 0x06202a], view: { c: [0, 0, 0], d: 30, y: 12, inside: true },
-    planets: [
-      { name: 'THE INSIDE', kind: 'geode', shape: 'hollow', c: [0, 0, 0], R: 54, up: [0, 1, 0] },
-      { name: 'THE LAMP', kind: 'lamp', shape: 'sphere', c: [0, 0, 0], R: 11, up: [0, 1, 0], bounce: 0.8 },
-    ],
-    links: [[1, 0, [0.2, 1, 0.1]], [1, 0, [0.8, -0.5, 0.4]], [1, 0, [-0.7, -0.4, -0.6]]],
-  },
   breakfast: {
     name: 'BREAKFAST', text: 'Fight over the most important meal of the day',
     arena: 0, seed: 815, sky: [0x10060a, 0x3a1020, 0x301a08], view: { c: [0, 4, 0], d: 78, y: 34 },
@@ -43,12 +34,6 @@ export const MAPS = {
       { name: 'BLUEBERRY', kind: 'berry', shape: 'sphere', c: [38, -34, 62], R: 13, up: [0.4, 1, 0], bounce: 0.8 },
     ],
     links: [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [1, 5], [2, 4], [2, 3], [1, 4], [3, 5]],
-  },
-  pretzel: {
-    name: 'THE PRETZEL', text: 'One road, tied in a knot',
-    hole: { p: [0, 0, 0], r: 3.6, pull: 9 }, arena: 0, seed: 4, sky: [0x03060f, 0x0a1440, 0x26082c], view: { c: [0, 0, 0], d: 92, y: 46 },
-    planets: [{ name: 'THE PRETZEL', kind: 'pretzel', shape: 'knot', c: [0, 0, 0], R: 20, r: 10, up: [0, 0.25, 1] }],
-    links: [],
   },
   crumbs: {
     name: 'CRUMBS', text: 'Tiny moons. Jump from one to the next',

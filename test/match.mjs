@@ -1,22 +1,38 @@
-// Fast-forwards bot-only matches and prints what happened: node test/match.mjs [players] [mode|all] [map|all]
-import { Room } from '../server/room.js';
-import { MODES } from '../shared/modes.js';
-import { MAPS, nearest } from '../shared/world.js';
-const [n = 8, mode = 'chonk', map = 'drain'] = process.argv.slice(2);
-for (const mo of mode === 'all' ? Object.keys(MODES) : [mode]) for (const ma of map === 'all' ? Object.keys(MAPS) : [map]) {
-  const r = new Room('t', { fill: Number(n), mode: mo, map: ma }), c = {}, w = {}, t0 = performance.now();
-  r.balanceBots();
-  let lost = 0;
+// Fast-forwards bot-only matches and reports how the bots played: node test/match.mjs [players] [map|all] [rounds]
+import { Room, MAP_IDS } from '../server/room.js';
+import { MAPS, PLANETS, nearest } from '../shared/world.js';
+import { dist } from '../shared/vec.js';
+const [n = 8, map = 'all', rounds = 1] = process.argv.slice(2);
+let bad = 0;
+for (const ma of map === 'all' ? MAP_IDS : [map]) for (let k = 0; k < rounds; k++) {
+  const r = new Room('t', { fill: Number(n), map: ma }), why = {}, t0 = performance.now();
+  r.humans.length; r.balanceBots();
+  let lost = 0, stuck = 0, samples = 0, apart = 0, worst = 0;
+  const was = new Map(), still = new Map();
   for (let i = 0; r.phase === 'play'; i++) {
-    r.tick();
-    for (const e of r.out) { c[e.t] = (c[e.t] || 0) + 1; if (e.t === 'pop') { const k = e.k === 'shot' ? 'gun' + e.w : e.k; w[k] = (w[k] || 0) + 1; } }
+    const t = performance.now(); r.tick(); worst = Math.max(worst, performance.now() - t);
+    for (const e of r.out) if (e.t === 'pop') why[e.k] = (why[e.k] || 0) + 1;
     r.out = [];
-    if (i % 60 === 0) for (const p of r.players.values()) { const q = nearest(p.p); if (p.alive && (!p.p.every(Number.isFinite) || q.d < -1.5 || q.d > 130)) lost++; }
+    if (i % 60) continue;
+    const alive = [...r.players.values()].filter((p) => p.alive);
+    for (const p of alive) {
+      const q = nearest(p.p);
+      if (!p.p.every(Number.isFinite) || q.d < -1.5 || q.d > 130) lost++;
+      // a bot that has not moved 2m in 5 seconds, while alive, is stuck
+      const w = was.get(p.id); was.set(p.id, p.p);
+      const s = w && dist(w, p.p) < 0.4 ? (still.get(p.id) || 0) + 1 : 0; still.set(p.id, s);
+      if (s === 5) { stuck++; if (process.env.WHY) { const b = p.brain, st = b.s; console.log('   stuck:', PLANETS[st.pl].name, 'alt', st.alt.toFixed(2), 'ground', st.grounded, 'speed', Math.hypot(...st.v).toFixed(1), 'target', b.target?.name, 'goal', !!b.goal, 'unstick', r.time < b.unstickUntil, 'pos', p.p.map(Math.round).join(',')); } }
+      samples++;
+    }
+    // is the fight together? share of bots with nobody within 50m
+    apart += alive.filter((p) => !alive.some((o) => o !== p && dist(o.p, p.p) < 50)).length;
   }
-  const { title, board } = r.results;
-  console.log(`\n${MODES[mo].name} on ${MAPS[ma].name}: ${((performance.now() - t0) / 1000).toFixed(1)}s. ${title.name} ${title.text}${lost ? `  LOST IN SPACE x${lost}` : ''}`);
-  console.log('  scores', board.map((b) => b.score).join(' '), '| kills', board.map((b) => b.kills).join(' '), '| teams', JSON.stringify(r.st.teams?.map(Math.round)));
-  console.log('  pops', JSON.stringify(w));
-  const { shot, hit, snap, food, eat, gone, score, st, tp, ...rest } = c;
-  console.log('  ', JSON.stringify(rest));
+  const { title, board } = r.results, all = [...r.players.values()];
+  const fired = all.reduce((s, p) => s + p.stats.fired, 0), hits = all.reduce((s, p) => s + p.stats.hits, 0), kills = all.reduce((s, p) => s + p.stats.kills, 0);
+  const mins = r.round / 60, alone = apart / samples;
+  const problems = [lost && `LOST x${lost}`, stuck && `STUCK x${stuck}`, alone > 0.2 && `ALONE ${(alone * 100) | 0}%`, worst > 25 && `SLOW TICK ${worst | 0}ms`].filter(Boolean);
+  bad += problems.length;
+  console.log(`${MAPS[ma].name.padEnd(11)} ${n} bots, ${((performance.now() - t0) / 1000).toFixed(1)}s: ${title.name} ${title.text}. accuracy ${((hits / fired) * 100) | 0}% of ${(fired / mins / n) | 0} shots a minute each, ${(kills / mins / n).toFixed(1)} pops a minute each, alone ${(alone * 100) | 0}% of the time, pops by ${JSON.stringify(why)} ${problems.join(' ') || 'ok'}`);
+  console.log('   ', board.map((b) => `${b.name} ${b.score}/${b.stolen}kg`).join(', '));
 }
+if (bad) { console.log(`${bad} problems`); process.exit(1); }

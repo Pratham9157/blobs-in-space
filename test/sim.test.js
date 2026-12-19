@@ -1,19 +1,19 @@
 // Headless checks of the shared physics: npm test
 import { add, mul, mad, dot, len, dist, norm, reject, rng, anyPerp, cross } from '../shared/vec.js';
-import { MAPS, useWorld, HOLE, MOUTHS, PLANETS, PADS, PROPS, nearest, planetDist, surfacePoint, upAt, heightAt, raycast } from '../shared/world.js';
+import { MAPS, useWorld, PLANETS, PADS, PROPS, nearest, planetDist, surfacePoint, upAt, heightAt, raycast } from '../shared/world.js';
 import { newBody, stepPlayer, stepBullet, expandShot, solveAim } from '../shared/physics.js';
 import { WEAPONS } from '../shared/weapons.js';
 
 let bad = 0;
 const ok = (c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) bad++; };
-const env = { g: 1, speed: 1, wells: [] };
-const idle = { x: 0, z: 0, jump: false, roll: false, slam: false };
+const env = {};
+const idle = { x: 0, z: 0, jump: false };
 const r = rng(7);
 
 for (const id in MAPS) {
 useWorld(id);
 console.log(`\n======== ${MAPS[id].name}`);
-ok(PROPS.length > 40 && MOUTHS.length === 2 && MOUTHS[0] !== MOUTHS[1], `${PROPS.length} props, mouths ${dist(MOUTHS[0].p, MOUTHS[1].p) | 0}u apart`);
+ok(PROPS.length > 40, `${PROPS.length} props`);
 if (PADS.length && id !== 'crumbs') for (const pl of PLANETS) ok(PADS.some((p) => p.pl === pl.i), `${pl.name} has ${PADS.filter((p) => p.pl === pl.i).length} launch pads`);
 
 console.log('walking');
@@ -23,7 +23,7 @@ for (const pl of PLANETS) {
     const p = surfacePoint(pl, r, 1.2), s = newBody(p, upAt(pl, p));
     let last = s.p;
     for (let i = 0; i < 1200; i++) {
-      stepPlayer(s, { ...idle, z: 1, jump: i % 97 === 0, roll: i % 400 > 250 }, 1 / 60, env);
+      stepPlayer(s, { ...idle, z: 1, jump: i % 97 === 0 }, 1 / 60, env);
       moved += dist(last, s.p); last = s.p;
       const d = nearest(s.p).d - s.r;
       if (d < worst) worst = d;
@@ -34,19 +34,19 @@ for (const pl of PLANETS) {
   ok(worst > -0.6 && moved > 400 && !lost, `${pl.name}: ran ${moved | 0}u, deepest sink ${worst.toFixed(2)}`);
 }
 
-console.log('orbits (level shots, cover removed by retrying spots)');
+console.log('orbits: a level shot hugs the ground for its whole flight');
 for (const pl of PLANETS) {
   let best = 0, sum = 0;
   const N = 24;
   for (let k = 0; k < N; k++) {
     const p = surfacePoint(pl, r, 1.3), up = upAt(pl, p);
     const d = norm(reject(norm([r() - 0.5, r() - 0.5, r() - 0.5]), up));
-    const [b] = expandShot({ id: 1, own: 0, w: 2, o: p, d, seed: 1, h: 0 });
+    const [b] = expandShot({ id: 1, own: 0, w: 0, o: p, d, seed: 1, h: 0 });
     while (stepBullet(b, 1 / 60, {}) === 0);
     best = Math.max(best, b.flown); sum += b.flown;
   }
-  const around = 2 * Math.PI * (pl.shape === 'torus' ? pl.r : pl.reach);
-  ok(best > around * 0.9, `${pl.name}: best flight ${best | 0}u of ${around | 0}u round trip, average ${(sum / N) | 0}u`);
+  const around = 2 * Math.PI * (pl.shape === 'torus' ? pl.r : pl.reach), full = WEAPONS[0].speed * WEAPONS[0].life;
+  ok(best > Math.min(around, full) * 0.9, `${pl.name}: best flight ${best | 0}u of ${Math.min(around, full) | 0}u, average ${(sum / N) | 0}u`);
 }
 
 console.log('curved aim');
@@ -60,8 +60,7 @@ for (const pl of PLANETS) {
     const eye = mad(a, up, 5), L = dist(eye, q), los = raycast(eye, norm(add(q, mul(eye, -1))), L);
     if (los && los.t < L - 1.5) continue; // you could not see it either
     const { d, h, s } = solveAim(a, q, 0);
-    const [b] = expandShot({ id: 1, own: 0, w: 2, o: a, d, seed: 1, h, s });
-    b.v = mul(d, 72);
+    const [b] = expandShot({ id: 1, own: 0, w: 0, o: a, d, seed: 1, h, s });
     let cd = 99, res = 0;
     while (res === 0 && b.flown < 60) { res = stepBullet(b, 1 / 60, {}); cd = Math.min(cd, dist(b.p, q)); }
     if (res === 1 && cd > 1.8) continue; // blocked by cover

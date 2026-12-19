@@ -1,5 +1,3 @@
-import { WEAPONS, EVENTS } from '/shared/weapons.js';
-import { MODES, TEAMS } from '/shared/modes.js';
 import { MAPS } from '/shared/world.js';
 
 const $ = (s) => document.querySelector(s);
@@ -8,13 +6,8 @@ const el = (tag, text, cls) => { const e = document.createElement(tag); if (text
 const plural = (n) => `${n} pop${n === 1 ? '' : 's'}`;
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
-const VERB = {
-  0: ['spat on', 'moistened'], 1: ['sneezed on', 'blew away'], 2: ['said goodbye to', 'retired'], 3: ['burped on', 'disassembled'],
-  4: ['introduced bees to', 'released the bees on'], 5: ['folded up', 'compacted'], 6: ['robbed'], 7: ['drank', 'slurped up'],
-  8: ['bowled over', 'got a strike on'], 9: ['embarrassed', 'out-farted'], bomb: ['handed a bomb to'],
-  squish: ['flattened', 'steamrolled'], slam: ['sat on', 'belly flopped'], lava: ['cooked'], hole: ['drained'],
-};
-const ALONE = { sky: 'was hit by a falling burp', bomb: 'was holding the bomb', lava: 'touched the lava', hole: 'fell down the drain', shot: 'shot themselves', slam: 'imploded', squish: 'imploded' };
+const VERB = { shot: ['popped', 'splatted', 'deflated'], lava: ['cooked'], hole: ['drained'] };
+const ALONE = { lava: 'touched the lava', hole: 'fell down the drain' };
 
 /** A picture tile: what it looks like first, the name second. */
 export function tile(src, name, sub) {
@@ -24,57 +17,22 @@ export function tile(src, name, sub) {
   if (sub) b.append(el('small', sub));
   return b;
 }
-export const mapPic = (id) => `/pics/map-${id}.webp`, modePic = (id) => `/pics/mode-${id}.webp`;
+export const mapPic = (id) => `/pics/map-${id}.webp`;
 
 export class Hud {
-  constructor(icons, onPick) {
-    this.icons = icons;
-    this.slots = [0, 1].map((k) => {
-      const d = el('div'), im = el('img'), cd = el('u');
-      im.alt = '';
-      d.append(el('span', k + 1), im, cd);
-      d.addEventListener('pointerdown', (e) => { e.preventDefault(); onPick(k); });
-      $('#slots').append(d);
-      return { d, im, cd };
-    });
-    this.fire = $('#pad [data-act=fire]'); this.swap = $('#pad [data-act=swap]'); this.trade = $('#touch [data-act=grab]');
-    this.kg = 100; this.marks = []; this.floats = [];
+  constructor(icon) {
+    this.fire = $('#pad [data-act=fire]');
+    this.fire.firstChild.src = icon;
+    this.kg = 100; this.marks = []; this.floats = []; this.cd = -1;
   }
 
-  /** guns: the one or two you carry. slot: the one in your hand. */
-  weapon(guns, slot) {
-    const w = WEAPONS[guns[slot]], other = guns[1 - slot];
-    this.slots.forEach((s, k) => {
-      s.d.hidden = guns[k] === undefined;
-      if (s.d.hidden) return;
-      s.im.src = this.icons[guns[k]];
-      s.d.style.setProperty('--c', hex(WEAPONS[guns[k]].color));
-      s.d.classList.toggle('on', k === slot);
-    });
-    this.fire.firstChild.src = this.icons[guns[slot]];
-    this.fire.style.setProperty('--c', hex(w.color));
-    this.swap.hidden = other === undefined;
-    if (other !== undefined) this.swap.firstChild.src = this.icons[other];
-    $('#wname').textContent = w.name;
-    $('#wname').style.color = hex(w.color);
-    $('#wblurb').textContent = w.blurb;
-    const t = $('#arms p');
-    t.classList.add('on');
-    clearTimeout(this.nameOff); this.nameOff = setTimeout(() => t.classList.remove('on'), 3500);
-  }
-  cooldowns(f, slot) {
-    this.slots.forEach((s, k) => { s.cd.style.transform = `scaleY(${f(k).toFixed(2)})`; });
-    this.fire.lastChild.style.transform = `scaleY(${f(slot).toFixed(2)})`;
-  }
-  /** The gun lying at your feet, or null. */
-  offer(w) {
-    if (w === this.offered) return;
-    this.offered = w;
-    this.trade.hidden = w === null;
-    $('#trade').classList.toggle('on', w !== null);
-    if (w === null) return;
-    this.trade.firstChild.src = this.icons[w];
-    $('#trade b').textContent = WEAPONS[w].name; $('#trade b').style.color = hex(WEAPONS[w].color);
+  /** f: 1 just fired, 0 ready. Shown as a ring round the crosshair and a fill on the shoot button. */
+  cooldown(f) {
+    const v = Math.round(f * 40) / 40;
+    if (v === this.cd) return;
+    this.cd = v;
+    $('#cross').style.setProperty('--cd', v);
+    this.fire.lastChild.style.transform = `scaleY(${v})`;
   }
   tip(text) { const t = $('#tip'); if (text) t.textContent = text; t.classList.toggle('on', !!text); }
 
@@ -88,8 +46,6 @@ export class Hud {
     $('#scale').classList.toggle('down', d < -0.15);
   }
 
-  mode(id) { this.m = id; $('#teams').hidden = !MODES[id].teams; }
-  teams(t) { if (t) t.forEach((n, i) => { const b = $('#teams').children[i], s = `${TEAMS[i].name} ${Math.round(n)}`; if (b.textContent !== s) b.textContent = s; b.style.color = hex(TEAMS[i].color); }); }
   status(text, hot) { const j = $('#job'); if (j.textContent !== text) j.textContent = text; j.classList.toggle('hot', hot); }
   /** A big announcement in the middle of the screen. */
   shout(title, text = '', color = 0xff5fa2, secs = 2.2) {
@@ -98,19 +54,19 @@ export class Hud {
     s.classList.remove('on'); void s.offsetWidth; s.classList.add('on');
     clearTimeout(this.hush); this.hush = setTimeout(() => s.classList.remove('on'), secs * 1000);
   }
-  intro(mode, extra) { this.shout(mode.name, `${mode.how} ${extra}`, 0xffc933, 4); }
+  intro(name, text) { this.shout(name, text, 0xffc933, 4); }
 
-  clock(left, phase, mode) {
+  clock(left, phase) {
     const s = Math.max(0, Math.ceil(left));
     $('#time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    const hot = phase === 'play' && s <= (mode === 'chonk' ? 30 : 10);
+    const hot = phase === 'play' && s <= 30;
     $('#clock').classList.toggle('hot', hot);
     return s;
   }
 
-  /** The top three and you. Everybody, if you ask. */
-  board(list, meId, full, mode) {
-    const kg = mode === 'chonk', top = Math.max(kg ? 150 : 1, ...list.map((p) => p.val));
+  /** Pops: the top three and you. Everybody, if you ask. */
+  board(list, meId, full) {
+    const top = Math.max(1, ...list.map((p) => p.val));
     const rows = list.map((p, i) => ({ ...p, i })).filter((p) => full || p.i < 3 || p.id === meId);
     $('#board').classList.toggle('full', full);
     $('#board').replaceChildren(...rows.map((p) => {
@@ -118,7 +74,7 @@ export class Hud {
       li.style.setProperty('--c', hex(p.color));
       li.style.setProperty('--w', (p.val / top) * 100 + '%');
       const n = el('span', p.name, 'n');
-      if (full) n.append(el('span', `  ${plural(p.kills)}${p.bot ? ', bot' : `, ${p.ping}ms`}`, 'k'));
+      if (full) n.append(el('span', `  ${Math.round(p.mass)}kg${p.bot ? ', bot' : `, ${p.ping}ms`}`, 'k'));
       li.append(el('span', p.i + 1), n, el('span', Math.round(p.val), 'm'));
       return li;
     }));
@@ -139,17 +95,9 @@ export class Hud {
   pop(v, by, e, meId) {
     const mine = v.id === meId || (by && by.id === meId);
     if (!mine && (v.bot || !by || by.bot)) return; // bots falling out with bots is not news
-    const far = e.d > 110 ? ` from ${e.d}m of orbit` : '';
-    if (!by || by === v) this.say([v, ' ' + (ALONE[e.k] || 'popped') + (e.k === 'shot' && e.d > 60 ? ' in the back, all the way round' : '')], mine);
-    else this.say([by, ` ${pick(VERB[e.k === 'shot' || e.k === 'slurp' ? e.w : e.k] || ['popped'])} `, v, far], mine);
-  }
-
-  event(id) {
-    const e = EVENTS.find((x) => x.id === id), b = $('#event');
-    b.classList.toggle('on', !!e);
-    b.classList.add('new'); // the explanation folds away, the name stays
-    clearTimeout(this.fold); this.fold = setTimeout(() => b.classList.remove('new'), 4500);
-    if (e) { b.children[0].textContent = e.name; b.children[1].textContent = e.text; }
+    const far = e.k === 'shot' && e.d > 110 ? ` from ${e.d}m, all the way round` : '';
+    if (!by || by === v) this.say([v, ' ' + (ALONE[e.k] || 'popped')], mine);
+    else this.say([by, ` ${pick(VERB[e.k] || ['popped'])} `, v, far], mine);
   }
 
   hit() { const c = $('#cross'); c.classList.remove('hit'); void c.offsetWidth; c.classList.add('hit'); }
@@ -197,20 +145,20 @@ export class Hud {
     h.style.setProperty('--c', hex(r.title.color));
     h.append(el('em', r.title.name), ' ' + r.title.text);
     const two = el('div', undefined, 'two'), ol = el('ol'), aw = el('div', undefined, 'aw');
-    const small = document.body.classList.contains('touch'), kg = this.m === 'chonk';
+    const small = document.body.classList.contains('touch');
     r.board.slice(0, small ? 5 : 8).forEach((p, i) => {
       const li = el('li');
       li.style.setProperty('--c', hex(p.color));
-      li.append(el('span', i + 1), el('span', p.name), el('b', !kg ? p.score : p.score ? p.score + 'kg' : 'popped'), el('span', plural(p.kills)));
+      li.append(el('span', i + 1), el('span', p.name), el('b', plural(p.score)), el('span', `${Math.round(p.stolen || 0)}kg stolen`));
       ol.append(li);
     });
     for (const a of r.awards.slice(0, small ? 2 : 3)) { const p = el('p'); p.append(el('b', a.title), `${a.name} ${a.text}`); aw.append(p); }
     two.append(ol, aw);
     const next = el('div', undefined, 'next');
     this.cards = r.options.map((o, i) => {
-      const b = tile(mapPic(o.map), MODES[o.mode].name, MAPS[o.map].name), im = el('img', undefined, 'what');
-      im.src = modePic(o.mode); im.alt = '';
-      b.append(im, el('i', ''));
+      const b = tile(mapPic(o.map), MAPS[o.map].name);
+      b.append(el('i', ''));
+
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.onVote(i); });
       next.append(b);
       return b;

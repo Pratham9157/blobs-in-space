@@ -26,14 +26,9 @@
 <div id="touch">
   <div id="stick"><i></i></div>
   <button data-act="pause" aria-label="Pause and settings">II</button>
-  <button data-act="taunt" aria-label="Scream"></button>
-  <button data-act="grab" hidden><img alt=""><span>Trade</span></button>
   <div id="pad">
     <button data-act="fire" aria-label="Shoot"><img alt=""><u></u></button>
-    <button data-act="swap" aria-label="Switch gun"><img alt=""></button>
     <button data-act="jump">Jump</button>
-    <button data-act="tongue">Tongue</button>
-    <button data-act="roll">Roll</button>
   </div>
 </div>
 
@@ -41,13 +36,11 @@
   <div id="marks"></div>
   <div id="floats"></div>
   <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
-  <div id="clock"><span id="time">5:00</span><div id="teams" hidden><b></b><b></b></div><strong id="job"></strong></div>
-  <div id="event"><strong></strong><span></span></div>
+  <div id="clock"><span id="time">4:00</span><strong id="job"></strong></div>
   <ol id="board"></ol>
   <div id="feed"></div>
   <div id="scale"><b id="kg">100</b><small>kg</small></div>
-  <div id="arms"><p><b id="wname"></b> <span id="wblurb"></span></p><div id="slots"></div></div>
-  <div id="trade"><kbd>E</kbd> <span>Trade for</span> <b></b></div>
+
   <div id="tip"></div>
   <div id="shout"><h2></h2><p></p></div>
   <div id="dead"><h2></h2><p></p></div>
@@ -80,8 +73,7 @@
 <section id="pause" hidden>
   <div class="card">
     <div class="top"><button id="resume">Back in</button><button id="invite2" type="button">Invite friends</button></div>
-    <h3>Play something else</h3>
-    <div id="modes" class="tiles" role="group" aria-label="Game"></div>
+    <h3>Change map</h3>
     <div id="maps" class="tiles" role="group" aria-label="Map"></div>
     <div id="aids2" class="aids"><b></b><label><input type="checkbox" data-aid="shoot"> Phones auto-shoot</label><label><input type="checkbox" data-aid="aim"> Phones get aim help</label><small></small></div>
     <div class="go"><p id="about"></p><button id="start" type="button">Start</button></div>
@@ -105,20 +97,13 @@
         <dt class="t">Left thumb</dt><dd class="t">Walk</dd>
         <dt class="t">Right thumb</dt><dd class="t">Look. Dragging from a button works too</dd>
         <dt class="t">Big button</dt><dd class="t">Shoot. Hold and drag to aim</dd>
-        <dt class="t">Small gun</dt><dd class="t">Switch to your other gun</dd>
-        <dt class="t">Jump</dt><dd class="t">Again in the air for a puff, once more to belly flop</dd>
-        <dt class="t">Tongue</dt><dd class="t">Hold to swing, or yank somebody</dd>
-        <dt class="t">Roll</dt><dd class="t">Tap to start and stop. Flattens smaller blobs</dd>
-        <dt class="t">Your weight</dt><dd class="t">Tap it to scream</dd>
+        <dt class="t">Jump</dt><dd class="t">Again in the air for a second jump</dd>
         <dt>W A S D, mouse</dt><dd>Move, look, click to shoot</dd>
-        <dt>1, 2 or wheel</dt><dd>Switch gun</dd>
-        <dt>E</dt><dd>Trade for a gun on the ground</dd>
-        <dt>Space</dt><dd>Jump. Again for a puff, once more to belly flop</dd>
-        <dt>Right click</dt><dd>Tongue</dd>
-        <dt>Shift</dt><dd>Roll</dd>
-        <dt>T</dt><dd>Scream</dd>
+        <dt>Space</dt><dd>Jump. Again in the air for a second jump</dd>
         <dt>Tab</dt><dd>Everyone's score</dd>
       </dl>
+      <p class="how">Hits steal weight from the other blob, and you keep half. Weight is your health: under 30kg you pop. Aim level and the shot follows the ground all the way round the planet. Most pops in 4 minutes wins.</p>
+
     </details>
   </div>
 </section>

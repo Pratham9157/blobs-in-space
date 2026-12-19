@@ -6,11 +6,13 @@ A multiplayer shooter for 1 to 20 blobs, in the browser, on phones and computers
 
 ![Blobs in Space](public/pics/share.png)
 
-**Your mass is everything.** It is your health, your size, your score, and what your guns fire. Hit people to steal theirs.
+**One gun, the same for everyone.** No pickups, no random events, no luck. You win by aiming better and moving better.
 
-**Level shots orbit the planet.** Miss someone and the bullet comes back round. Possibly into you.
+**Weight is your health.** Every hit steals weight from the other blob and you keep half of it. Under 30 kg you pop. Getting big is a trade: more to lose before you pop, but you are easier to hit.
 
-**You carry two random guns.** Pop somebody and their gun lands on the floor. Trade one of yours for it.
+**Level shots follow the ground all the way round the planet.** Miss and the bullet comes back round, so watch your back.
+
+**Most pops in 4 minutes wins.** Weight stolen breaks a tie.
 
 ## Play with friends
 
@@ -18,26 +20,12 @@ Press **Invite friends** in the menu. It makes a private room and a link to send
 
 On a phone, hold it sideways. On an iPhone, use Share, then Add to Home Screen, to lose the browser bars.
 
-## Games
-
-After each round everyone votes on what to play next. To pick for yourself, open the pause menu, tap a game and a map, and press Start.
-
-| Game | How to win |
-|---|---|
-| **Chonk** | Be the heaviest when the clock hits zero. |
-| **Feeding Time** (teams) | Get fat, then stand in your team's Big Mouth to feed it. Stand in theirs to steal it back. |
-| **Meatball** (teams) | Shoot, shove, lick or flop the giant meatball into your own Big Mouth. |
-| **Hot Potato** | Touch or lick someone to hand them the bomb. Survivors score. |
-| **Golden Duck** | One point for every second you wear the duck. It can be shot or licked off you. |
-| **The Mould** | Clean blobs run and shoot. Mouldy ones infect by touch. |
-| **Gun Lottery** | Everyone gets the same gun, and it changes every 20 seconds. Most pops wins. |
-
 ## Maps
 
-- **The Drain**: six planets around a black hole.
-- **Inside Out**: you live on the inside of a hollow planet.
+After each round everyone votes on the next map. To pick one yourself, open the pause menu, tap a map and press Start.
+
+- **The Drain**: six planets around a black hole. Do not fall in.
 - **Breakfast**: toast, a fried egg with a bouncy yolk, slippery pancakes, very hot coffee.
-- **The Pretzel**: one road, tied in a knot.
 - **Crumbs**: tiny moons, close enough to jump between.
 
 ## Controls
@@ -47,32 +35,14 @@ After each round everyone votes on what to play next. To pick for yourself, open
 | Left thumb | Walk | WASD |
 | Right thumb | Look | Mouse |
 | The big button | Shoot | Click |
-| The small gun | Other gun | 1, 2 or wheel |
-| Trade | Swap for a gun on the floor | E |
-| Jump | Again in the air for a puff, a third time to belly flop | Space |
-| Tongue | Hold to swing, or yank somebody | Right click or F |
-| Roll | Faster downhill, flattens smaller blobs | Shift |
-| Tap your weight | Scream | T |
+| Jump | Jump, and again in the air | Space |
 | Tap the scores | Everyone's score | Tab |
+
+Launch pads throw you to the next planet.
 
 **The host decides how much phones are helped.** The first person in a room is the host and can allow auto-shoot (off at first) and aim help (on at first). Changes wait for the next game. If the host leaves, the next person takes over.
 
 Turning while walking, button size and look speed can all be changed in the pause menu.
-
-## Guns
-
-1. **Spitter**: cheap, fast, orbits.
-2. **Sneeze**: shotgun. Aim at the floor to fly.
-3. **Long Goodbye**: sniper. Hurts more the further the shot has travelled, so go the long way round.
-4. **Burp Cannon**: rockets, and rocket jumps.
-5. **Bees**: homing bees.
-6. **Pocket Hole**: a throwable black hole.
-7. **Identity Theft**: swap places with whoever you hit.
-8. **Slurp**: drink people at close range. Free.
-9. **Bowling Ball**: rolls round the planet and straight through people.
-10. **Whoopee Cushion**: a trap. Step on your own to use it as a trampoline.
-
-Every so often a random event changes the rules for 20 seconds. In the last 30 seconds of a Chonk round, hits steal double.
 
 ## Run it yourself
 
@@ -90,12 +60,12 @@ To put it on Vercel, run `vercel --prod`. `build.mjs` gathers the static files a
 
 ## Tinkering
 
-- `shared/weapons.js`: every gun number, and the events
+- `shared/weapons.js`: the gun's numbers
 - `shared/world.js`: the maps. Add one to `MAPS` and it joins the vote
-- `shared/modes.js` and `server/rules.js`: the games
+- `server/bots.js`: how the bots choose, move and aim
 - `shared/physics.js`: movement and bullet bending
-- `server/room.js`: hits, mass, rounds
+- `server/room.js`: hits, weight, pops, rounds
 
-`npm test` checks the physics on every map. `node test/match.mjs 12 duck pretzel` fast-forwards a bot match (`all` works for both). `node test/chaos.mjs` has people join, leave and misbehave in every game. `node test/load.mjs ws://localhost:3000 19` fills a running server with fake players (join them at `?room=load`).
+`npm test` checks the physics on every map. `node test/match.mjs 8 all` fast-forwards bot matches on every map and reports stuck or lonely bots. `node test/chaos.mjs` has people join, leave and misbehave. `node test/load.mjs ws://localhost:3000 19` fills a running server with fake players (join them at `?room=load`).
 
 Player positions are trusted from each browser, which keeps movement instant but means a determined cheater could cheat. It is built for friends.

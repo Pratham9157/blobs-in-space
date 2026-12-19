@@ -1,9 +1,10 @@
-// Bots use the same movement code and the same guns as people. They are just worse at it, on purpose.
+// Bots move with the same code as people and shoot the same gun. Each one has a fixed skill:
+// how long it takes to react, and how far its shots stray. Nothing else about them is random,
+// so you can learn how to beat them.
 import { add, sub, mul, mad, dot, cross, len, dist, norm, reject, clamp, anyPerp } from '../shared/vec.js';
-import { MAP, PADS, PLANETS, nearest, upAt, onLava, headTo } from '../shared/world.js';
-import { MODES, onlyGun } from '../shared/modes.js';
+import { PADS, PLANETS, nearest, upAt, onLava, headTo, raycast, project } from '../shared/world.js';
 import { newBody, stepPlayer, solveAim, muzzle } from '../shared/physics.js';
-import { WEAPONS, FREE_MASS } from '../shared/weapons.js';
+import { GLOB } from '../shared/weapons.js';
 import { F } from '../shared/proto.js';
 
 export const BOT_NAMES = [
@@ -11,138 +12,142 @@ export const BOT_NAMES = [
   'Aunt Linda', 'Potato', 'Chunk', 'Noodle', 'Professor Ham', 'Squish', 'Baguette', 'Mr. Lumps', 'Waffles', 'Grandma', 'Turnip',
 ];
 const rand = Math.random;
+const RANGE = 75; // further than this, a bot does not bother
 
 export function makeBrain(p) {
-  const s = newBody(p.p, upAt(nearest(p.p).pl, p.p));
   return {
-    s, think: 0, target: null, goal: null, mode: 'fight', strafe: rand() < 0.5 ? 1 : -1, swapAt: 0, fireAt: 0, jumpAt: 1, rollUntil: 0, stuck: 0,
-    skill: 0.035 + rand() * 0.06, full: 120 + rand() * 120, feeding: false,
-    reset(q) {
-      const u = upAt(nearest(q.p).pl, q.p);
-      this.s = newBody(q.p, u);
-      this.s.v = q.v.slice();
-      this.target = null; this.think = 0;
-    },
+    s: newBody(p.p, upAt(nearest(p.p).pl, p.p)),
+    think: 0, target: null, seenAt: 0, goal: null, strafe: rand() < 0.5 ? 1 : -1, strafeAt: 0, fireAt: 0, jumpAt: 2,
+    goalUntil: 0, skip: new Set(), checkAt: 0, from: null, unstickUntil: 0, unstick: null, hop: null,
+    // a spread of players, from clumsy to decent. Nobody is perfect
+    react: 0.35 + rand() * 0.3, // seconds before the first shot at a new target
+    error: 0.03 + rand() * 0.04, // radians of aim error
+    range: 13 + rand() * 9, // the distance it likes to fight at
+    reset(q) { this.s = newBody(q.p, upAt(nearest(q.p).pl, q.p)); this.s.v = q.v.slice(); this.target = null; this.think = 0; this.goal = null; this.hop = null; this.from = null; },
     push(v) { this.s.v = add(this.s.v, v); this.s.grounded = false; this.s.air = 1; },
   };
 }
 
-export function driveBot(room, p, dt, env) {
-  const b = p.brain, s = b.s, t = room.time;
-  s.r = p.r;
-  const n = upAt(PLANETS[s.pl], s.p);
+/** Is there a clear line from a to b? The gun curves round hills, so a short block on the way is fine. */
+const clear = (a, b) => { const d = sub(b, a), l = len(d), h = raycast(a, mul(d, 1 / l), l); return !h || h.t > l - 1.5; };
 
-  if (t > b.think) {
-    b.think = t + 0.35 + rand() * 0.4;
-    const here = nearest(s.p).pl.i;
-    b.target = null;
-    let best = 70;
-    for (const o of room.players.values()) {
-      if (o === p || !o.alive || o.safe || room.mates(p, o)) continue;
-      if (nearest(o.p).pl.i !== here) continue;
-      const score = dist(o.p, s.p) - (o.mass < p.mass ? 8 : 0) - (o === room.leaderNow ? 10 : 0);
-      if (score < best) { best = score; b.target = o; }
+function choose(room, p, b) {
+  const s = b.s, here = s.pl;
+  const was = b.target;
+  b.target = null;
+  let best = RANGE;
+  for (const o of room.players.values()) {
+    if (o === p || !o.alive || o.safe) continue;
+    const d = dist(o.p, s.p), same = nearest(o.p).pl.i === here;
+    if (!same && (d > 45 || !clear(muzzle(s.p, s.up, norm(sub(o.p, s.p)), p.r), o.p))) continue;
+    const score = d - (o === was ? 12 : 0) - (o.mass > p.mass * 1.5 ? 6 : 0); // stick with a fight; go for the big ones
+    if (score < best && (d < 30 || clear(muzzle(s.p, s.up, norm(sub(o.p, s.p)), p.r), o.p))) { best = score; b.target = o; }
+  }
+  if (b.target !== was) b.seenAt = room.time;
+  if (b.goal && room.time < b.goalUntil) return; // keep going where we were going
+  if (b.goal && !b.seek) b.skip.add(b.goal); // could not get there: forget it
+  if (b.skip.size > 40) b.skip.clear();
+  b.goal = null; b.hop = null; b.seek = false;
+  // hungry and nobody close: eat
+  if (!b.target || (p.mass < 60 && dist(b.target.p, s.p) > 20)) {
+    let bd = 40;
+    for (const f of room.food.values()) {
+      const d = dist(f.p, s.p);
+      if (d < bd && nearest(f.p).pl.i === here && !b.skip.has(f.p)) { bd = d; b.goal = f.p; }
     }
-    b.goal = null;
-    if (!b.target || (p.mass < 75 && rand() < 0.6)) {
-      let bd = 45;
-      for (const f of room.food.values()) {
-        const d = dist(f.p, s.p);
-        if (d < bd && nearest(f.p).pl.i === here) { bd = d; b.goal = f.p; }
+    if (b.goal) b.goalUntil = room.time + 1 + dist(b.goal, s.p) / 9;
+  }
+  // nobody on this planet: take a pad toward wherever the people are
+  if (!b.target) {
+    const count = (i) => [...room.players.values()].filter((o) => o !== p && o.alive && nearest(o.p).pl.i === i).reduce((n, o) => n + (o.bot ? 1 : 3), 0);
+    const others = [...room.players.values()].filter((o) => o !== p && o.alive && nearest(o.p).pl.i === here);
+    if (others.length && !b.goal) { // somebody is on this world, out of sight: go and find them
+      const o = others.reduce((x, y) => (dist(x.p, s.p) < dist(y.p, s.p) ? x : y));
+      b.goal = o.p; b.seek = true; b.goalUntil = room.time + 2;
+    } else if (count(here) === 0) {
+      const pads = PADS.filter((q) => q.pl === here).sort((x, y) => count(y.to) - count(x.to));
+      if (pads[0] && count(pads[0].to) > 0) { b.goal = pads[0].p; b.goalUntil = room.time + 1 + dist(b.goal, s.p) / 9; }
+      else { // no pad goes there: walk to the near side of the closest busy world and jump across
+        const to = PLANETS.filter((x) => x.i !== here && count(x.i) > 0).sort((x, y) => dist(x.c, s.p) - dist(y.c, s.p))[0];
+        if (to && dist(to.c, s.p) < to.reach + PLANETS[here].reach + 30) { b.hop = to; b.goal = project(PLANETS[here], to.c, 0.5); b.goalUntil = room.time + 1 + dist(b.goal, s.p) / 9; }
       }
     }
-    const away = MODES[room.mode].teams && here !== MAP.arena;
-    if ((!b.target && rand() < 0.3) || away) {
-      // lonely: take the pad to the busiest neighbour
-      const busy = (i) => (away && i === MAP.arena ? 99 : 0) + [...room.players.values()].filter((o) => o.alive && nearest(o.p).pl.i === i).length;
-      const pads = PADS.filter((q) => q.pl === here).sort((a, c) => busy(c.to) - busy(a.to) || rand() - 0.5);
-      if (pads[0]) { b.goal = pads[0].p; b.think = t + 4; }
-    }
-    if (rand() < 0.25) b.strafe *= -1;
-    if (rand() < 0.12 && !b.target) b.rollUntil = t + 2;
-    if (b.target && p.mass > b.target.mass * 1.5 && rand() < 0.3) b.rollUntil = t + 1.6;
   }
+}
 
-  let wish = [0, 0, 0], look = p.look, gap = 99;
-  const job = room.phase === 'play' ? room.rule.steer?.(room, p) : null;
-  let tg = b.target && b.target.alive && !room.mates(p, b.target) ? b.target : null;
-  if (job?.shove && (!tg || dist(tg.p, s.p) > 16)) tg = { ...job.shove, alive: true, id: -1, mass: 0 }; // shoot the meatball
-  const rolling = t < b.rollUntil;
+export function driveBot(room, p, dt) {
+  const b = p.brain, s = b.s, t = room.time;
+  s.r = p.r;
+  const pl = PLANETS[s.pl], n = upAt(pl, s.p);
+  if (t > b.think) { b.think = t + 0.3; choose(room, p, b); }
+  if (t > b.strafeAt) { b.strafeAt = t + 0.8 + rand() * 1.6; b.strafe = rand() < 0.5 ? 1 : -1; }
+
+  const tg = b.target && b.target.alive && !b.target.safe ? b.target : null;
+  let wish = null, look = p.look;
   if (tg) {
-    const d = sub(tg.p, s.p);
-    gap = len(d) - tg.r - p.r;
-    const flat = norm(reject(d, n)), side = cross(flat, n);
-    const want = p.wep === 7 || p.wep === 1 ? 4 : 15;
-    const fwd = rolling ? 1 : clamp((gap - want) / 6, -1, 1);
-    wish = add(mul(flat, fwd), mul(side, rolling ? 0 : b.strafe * 0.8));
-    look = norm(add(flat, mul(n, -0.1)));
+    const d = sub(tg.p, s.p), gap = len(d) - tg.r - p.r;
+    const toward = headTo(pl, s.p, tg.p), side = cross(toward, n);
+    const fwd = clamp((gap - b.range) / 8, -0.8, 1);
+    wish = add(mul(toward, fwd), mul(side, b.strafe * 0.75));
+    look = norm(add(norm(reject(d, n)), mul(n, -0.05)));
   }
-  if (b.goal && !rolling) {
+  if (b.goal) {
     const d = reject(sub(b.goal, s.p), n);
-    if (len(d) > 0.8) wish = norm(d); else b.goal = null;
-    if (!tg) look = norm(wish);
-  } else if (!tg && !job) {
-    look = norm(reject(p.look, n));
-    wish = look;
+    if (b.hop && len(d) < 3 + p.r) { b.goal = null; b.leap = 0.9; b.leapTo = b.hop; b.hop = null; }
+    else if (len(d) < 1) b.goal = null;
+    else if (!tg) { wish = headTo(pl, s.p, b.goal); look = wish; } else wish = norm(add(wish, mul(headTo(pl, s.p, b.goal), 0.6)));
   }
+  if (!wish) { // wander, but keep going somewhere
+    wish = norm(reject(s.f, n));
+    if (len(wish) < 0.5) wish = anyPerp(n);
+    look = wish;
+  }
+  wish = norm(reject(wish, n));
 
-  if (job) {
-    const at = job.to || job.from, there = nearest(at).pl, here = PLANETS[s.pl];
-    let go = null;
-    if (there === here) go = headTo(here, s.p, at);
-    else if (job.to) { // another planet: take a pad if one goes there, otherwise jump at it
-      const pad = PADS.find((q) => q.pl === here.i && q.to === there.i);
-      go = pad ? headTo(here, s.p, pad.p) : norm(reject(sub(at, s.p), n));
-      if (!pad && s.grounded && rand() < 0.05) b.jumpAt = 0;
-      if (!pad && !s.grounded && s.jumps === 1 && dot(s.v, n) < 3) b.jumpAt = 0;
-    }
-    if (go) {
-      if (job.from) go = norm(add(mul(go, -1), mul(cross(go, n), b.strafe * 0.5)));
-      wish = go;
-      if (!tg) look = norm(add(go, mul(n, -0.05)));
-    }
-    if (job.lick && dist(job.lick.p, s.p) < 22 && rand() < 0.012) room.lick(p, job.lick.id);
-  }
+  // never walk into lava
+  const ahead = mad(s.p, wish, 2.5 + p.r);
+  if (pl.lava !== undefined && onLava(pl, nearest(ahead).pl === pl ? ahead : s.p, p.r + 0.5)) wish = norm(add(mul(wish, -0.3), cross(wish, n)));
+  // stuck against something: back off sideways for a moment
+  if (t < b.unstickUntil) wish = b.unstick;
 
   s.f = norm(reject(look, s.up));
   if (len(s.f) < 0.5) s.f = anyPerp(s.up);
   const right = cross(s.f, s.up);
-  const inp = { x: clamp(dot(wish, right), -1, 1), z: clamp(dot(wish, s.f), -1, 1), jump: false, roll: rolling, slam: false };
-  if (len(reject(s.v, n)) < 2 && len(wish) > 0.3) b.stuck += dt; else b.stuck = 0;
-  if (t > b.jumpAt || b.stuck > 0.4 || (s.grounded && onLava(PLANETS[s.pl], s.p, s.r))) {
-    inp.jump = true;
-    b.jumpAt = t + 0.5 + rand() * 4;
-    if (b.stuck > 0.4) { b.stuck = 0; b.strafe *= -1; }
+  const inp = { x: clamp(dot(wish, right), -1, 1), z: clamp(dot(wish, s.f), -1, 1), jump: false };
+  if (b.leap > 0) { // jumping to the next moon: up, then once more at the top, aimed at it
+    b.leap -= dt;
+    wish = norm(reject(sub(b.leapTo.c, s.p), n));
+    inp.x = clamp(dot(wish, right), -1, 1); inp.z = clamp(dot(wish, s.f), -1, 1);
+    if (s.grounded && b.leap > 0.6) inp.jump = true;
+    if (!s.grounded && s.jumps === 1 && dot(s.v, n) < 4) inp.jump = true;
   }
-  if (!s.grounded && s.alt > 2.5 && tg && gap < 5 && rand() < 0.04) inp.slam = true;
+  let stuck = false;
+  if (t > b.checkAt) { // judged by ground actually covered, not by how hard it tries
+    stuck = !!b.from && dist(b.from, s.p) < 0.8 && t > b.unstickUntil;
+    b.from = s.p; b.checkAt = t + 0.7;
+  }
+  if (stuck) {
+    b.unstick = norm(add(mul(wish, -0.5), mul(cross(wish, n), rand() < 0.5 ? 1 : -1)));
+    b.unstickUntil = t + 0.9;
+    inp.jump = true;
+  }
+  if (tg && t > b.jumpAt && s.grounded) { inp.jump = true; b.jumpAt = t + 1.5 + rand() * 3; } // a hop makes it harder to hit
+  if (!s.grounded && s.jumps === 1 && s.air > 0.35 && tg && rand() < 0.02) inp.jump = true;
+  if (s.grounded && onLava(pl, s.p, s.r)) inp.jump = true;
 
-  const fall = -dot(s.v, n);
-  stepPlayer(s, inp, dt, env);
-  if (s.ev.includes('slamland')) room.slamLand(p, Math.max(fall, 40));
+  stepPlayer(s, inp, dt);
   s.ev.length = 0;
-
   p.p = s.p; p.v = s.v; p.look = look;
-  p.flags = (s.grounded ? F.GROUND : 0) | (s.roll ? F.ROLL : 0) | (s.slam ? F.SLAM : 0) | (s.launch > 0 ? F.LAUNCH : 0);
+  p.flags = (s.grounded ? F.GROUND : 0) | (s.launch > 0 ? F.LAUNCH : 0);
 
   // ---- trigger finger ----
-  const only = onlyGun(room.mode, room.st, p);
-  if (only >= 0) { p.wep = only; b.swapAt = t + 1; }
-  if (!tg || rolling || room.phase !== 'play') return;
-  if (t > b.swapAt) {
-    b.swapAt = t + 2.5 + rand() * 4;
-    // which of the two suits this distance?
-    const fit = (w) => rand() * 0.5 + (w === 7 ? (gap < 9 ? 1 : -1) : w === 1 || w === 9 ? (gap < 12 ? 0.8 : -0.5) : w === 2 || w === 8 ? (gap > 15 ? 0.6 : 0.2) : w === 6 ? 0.1 : 0.45) - (p.mass < FREE_MASS + 10 ? WEAPONS[w].cost * 0.03 : 0);
-    p.wep = p.guns.reduce((x, y) => (fit(y) > fit(x) ? y : x));
-  }
-  if (p.wep === 7) { if (gap < 12) { p.flags |= F.FIRE; p.look = norm(sub(tg.p, s.p)); } return; }
-  if (t < b.fireAt || gap > 60) return;
-  const w = WEAPONS[p.wep];
-  b.fireAt = t + (w.rate / 1000) * (w.auto ? 1.6 : 1.5 + rand());
-  if (w.auto && rand() < 0.1) b.fireAt = t + 0.9;
-  const lead = mad(tg.p, tg.v, clamp(gap / w.speed, 0, 0.6) * 0.7);
-  const o = muzzle(s.p, s.up, look, p.r);
-  const m = gap < 60 && w.kind === 'orbit' ? solveAim(o, lead, p.wep) : { d: norm(add(norm(sub(lead, o)), mul(n, w.kind === 'lob' ? 0.3 : 0.2))), h: 0, s: 0 };
-  const e = b.skill;
+  if (!tg || room.phase !== 'play' || t < b.fireAt || t - b.seenAt < b.react) return;
+  const gap = dist(tg.p, s.p);
+  if (gap > RANGE) return;
+  b.fireAt = t + (GLOB.rate / 1000) * (1.25 + rand() * 0.5);
+  const lead = mad(tg.p, tg.v, clamp(gap / GLOB.speed, 0, 0.8));
+  const o = muzzle(s.p, s.up, look, p.r), m = solveAim(o, lead, 0);
+  const e = b.error;
   m.d = norm(add(m.d, [(rand() - 0.5) * e * 2, (rand() - 0.5) * e * 2, (rand() - 0.5) * e * 2]));
-  room.shoot(p, { w: p.wep, o, ...m, tg: tg.id, seed: (rand() * 4e9) >>> 0 });
+  room.shoot(p, { o, ...m, seed: 1 });
 }

@@ -15,14 +15,15 @@ export function radiusOf(mass, opposite) {
 
 export const newBody = (p, up) => ({
   p, up, f: anyPerp(up), v: [0, 0, 0], r: 1, grounded: false, air: 0, jumps: 2,
-  roll: false, slam: false, launch: 0, launchTo: -1, tongue: null, pl: 0, alt: 0, ev: [],
+  launch: 0, launchTo: -1, pl: 0, alt: 0, ev: [],
 });
 
 /**
- * inp: { x, z (-1..1), jump (pressed this step), roll, slam (pressed) }
- * env: { g (gravity mul), speed (mul), wells: [{p}] , mass }
+ * inp: { x, z (-1..1), jump (pressed this step) }
+ * env: { speed (mul) } (optional)
  */
-export function stepPlayer(s, inp, dt, env) {
+export function stepPlayer(s, inp, dt, env = {}) {
+  const speed = env.speed ?? 1;
   const near = nearest(s.p), pl = near.pl, n = upAt(pl, s.p);
   s.pl = pl.i;
   s.alt = near.d - s.r;
@@ -40,55 +41,36 @@ export function stepPlayer(s, inp, dt, env) {
   s.f = norm(reject(s.f, s.up));
   const right = cross(s.f, s.up);
 
-  // ---- gravity, black hole, pocket holes ----
+  // ---- gravity and the black hole ----
   if (s.launch > 0) {
     s.launch -= dt;
     if ((pl.i === s.launchTo && s.alt < 16) || s.launch <= 0) s.launch = 0;
   } else {
     const fall = 1 - 0.72 * smooth(14, 60, s.alt) + 2.2 * smooth(60, 110, s.alt); // floaty, until you are properly lost
-    const hang = s.tongue ? 0.35 : 1;
-    s.v = mad(s.v, n, -GRAV * fall * hang * env.g * dt);
+    s.v = mad(s.v, n, -GRAV * fall * dt);
   }
   const hd = len(s.p);
   if (hd < HOLE.pull && s.launch <= 0) s.v = mad(s.v, s.p, (-Math.min(70, 9000 / (hd * hd)) / hd) * dt);
   if (hd > WORLD_R) s.v = mad(s.v, s.p, (-60 / hd) * dt);
-  for (const w of env.wells) {
-    const d = sub(w.p, s.p), l = len(d);
-    if (l < 24 && l > 0.5) s.v = mad(s.v, d, ((95 * (1 - l / 26)) / l) * dt);
-  }
-
   // ---- steering ----
   let wish = add(mul(s.f, inp.z), mul(right, inp.x));
   wish = reject(wish, n);
   const wl = len(wish);
   if (wl > 1) wish = mul(wish, 1 / wl);
-  const wasRoll = s.roll;
-  s.roll = !!inp.roll;
-  if (s.roll && !wasRoll) {
-    s.ev.push('roll');
-    if (s.grounded && wl > 0.1) s.v = mad(s.v, wish, 7 / Math.max(1, s.r * 0.6));
-  }
-  const top = (14.5 * env.speed) / Math.pow(s.r, 0.12);
+  const top = (14.5 * speed) / Math.pow(s.r, 0.12);
   const vn = dot(s.v, n);
   let vt = mad(s.v, n, -vn);
-  if (s.roll) {
-    // marble mode: barely any friction, hills do the work
-    vt = mul(vt, Math.exp(-(s.grounded ? 0.22 : 0.02) * dt));
-    const sp = len(vt);
-    vt = mad(vt, wish, (s.grounded ? 24 : 12) * env.speed * dt);
-    const cap = Math.max(sp, 27 * env.speed);
-    vt = clampLen(vt, cap);
-  } else if (s.grounded) {
-    const grip = pl.ice || env.slip ? 1.1 : 11;
+  if (s.grounded) {
+    const grip = pl.ice ? 1.1 : 11;
     const target = mul(wish, top);
     vt = add(mul(vt, Math.exp(-grip * dt)), mul(target, 1 - Math.exp(-grip * dt)));
   } else {
     const sp = len(vt);
-    vt = clampLen(mad(vt, wish, 34 * env.speed * dt), Math.max(sp, top));
+    vt = clampLen(mad(vt, wish, 34 * speed * dt), Math.max(sp, top));
   }
   s.v = mad(vt, n, vn);
 
-  // ---- jump, air-puff, slam ----
+  // ---- jump, then once more in the air ----
   if (s.grounded) { s.air = 0; s.jumps = 2; } else s.air += dt;
   if (inp.jump && (s.jumps > 1 ? s.air < 0.14 : false)) {
     s.v = mad(s.v, n, 15 * Math.pow(s.r, 0.2) - Math.min(0, dot(s.v, n)));
@@ -97,23 +79,7 @@ export function stepPlayer(s, inp, dt, env) {
     const up = dot(s.v, n);
     s.v = mad(s.v, n, Math.max(0, 14 - Math.max(0, up) * 0.4) - Math.min(0, up));
     s.v = mad(s.v, wish, 5);
-    s.jumps = 0; s.tongue = null; s.ev.push('puff');
-  }
-  if (inp.slam && !s.grounded && s.alt > 1.2 && !s.slam) {
-    s.slam = true; s.tongue = null; s.launch = 0;
-    s.v = add(mul(vt, 0.3), mul(n, -46));
-    s.ev.push('slam');
-  }
-
-  // ---- tongue ----
-  if (s.tongue) {
-    const d = sub(s.tongue, s.p), l = len(d);
-    if (l < s.r + 2.2) s.tongue = null;
-    else {
-      const t = mul(d, 1 / l), along = dot(s.v, t);
-      s.v = mad(mul(reject(s.v, t), Math.exp(-0.9 * dt)), t, Math.min(46, along + 85 * dt));
-      s.launch = 0;
-    }
+    s.jumps = 0; s.ev.push('puff');
   }
   s.v = clampLen(s.v, 90);
 
@@ -125,7 +91,7 @@ export function stepPlayer(s, inp, dt, env) {
     collide(s);
   }
   // keep feet glued when running over curves and crests
-  if (!s.grounded && s.air < 0.05 && !s.roll && !s.slam && s.launch <= 0 && s.jumps === 2) {
+  if (!s.grounded && s.air < 0.05 && s.launch <= 0 && s.jumps === 2) {
     const q = nearest(s.p), gap = q.d - s.r, m = upAt(q.pl, s.p);
     if (gap < 0.35 && dot(s.v, m) < 5) { s.p = mad(s.p, m, -gap); s.grounded = true; }
   }
@@ -135,7 +101,7 @@ export function stepPlayer(s, inp, dt, env) {
     for (const pad of PADS) {
       if (pad.pl === s.pl && dist(pad.p, s.p) < 2.6 + s.r) {
         s.v = mul(pad.dir, 74); s.launch = 3.2; s.launchTo = pad.to;
-        s.grounded = false; s.jumps = 1; s.air = 1; s.slam = false; s.p = mad(s.p, pad.up, 0.6);
+        s.grounded = false; s.jumps = 1; s.air = 1; s.p = mad(s.p, pad.up, 0.6);
         s.ev.push('launch');
         break;
       }
@@ -148,7 +114,7 @@ function collide(s) {
   if (d < s.r) {
     const n = normalAt(pl, s.p);
     s.p = mad(s.p, n, s.r - d);
-    hitSurface(s, n, base, s.roll ? 0 : bounceAt(pl, s.p));
+    hitSurface(s, n, base, bounceAt(pl, s.p));
   }
   if (d < s.r + 14)
     for (const c of COLLIDERS[pl.i]) {
@@ -167,8 +133,7 @@ function collide(s) {
 function hitSurface(s, n, base, bounce) {
   const vn = dot(s.v, n);
   const flat = dot(n, base) > 0.55;
-  if (flat && s.slam) { s.slam = false; s.ev.push('slamland'); bounce = 0; s.v = mad(reject(s.v, n), n, vn); }
-  else if (flat && vn < -9) s.ev.push(bounce ? 'boing' : 'land');
+  if (flat && vn < -9) s.ev.push(bounce ? 'boing' : 'land');
   if (vn < 0) {
     const b = bounce && vn < -7 ? bounce : 0;
     s.v = mad(s.v, n, -vn * (1 + b));
@@ -177,52 +142,11 @@ function hitSurface(s, n, base, bounce) {
   if (flat) { s.grounded = true; s.launch = 0; }
 }
 
-/** The meatball: a big heavy ball that rolls, bounces and ignores launch pads. */
-export function stepBall(b, dt, env) {
-  // it only feels its own planet, so it always comes home
-  const pl = PLANETS[b.home], n = upAt(pl, b.p), alt = planetDist(pl, b.p) - b.r;
-  b.v = mad(b.v, n, -GRAV * env.g * dt);
-  for (const w of env.wells) {
-    const q = sub(w.p, b.p), l = len(q);
-    if (l < 24 && l > 0.5) b.v = mad(b.v, q, ((95 * (1 - l / 26)) / l) * dt);
-  }
-  if (alt < 0.4) { // rolling friction, but never enough to stop dead on a slope
-    const vn = dot(b.v, n);
-    b.v = mad(mul(mad(b.v, n, -vn), Math.exp(-0.5 * dt)), n, vn);
-  }
-  b.v = clampLen(b.v, 46);
-  const bump = (m, depth) => {
-    b.p = mad(b.p, m, depth);
-    const vn = dot(b.v, m);
-    if (vn < 0) b.v = mad(b.v, m, -vn * (vn < -5 ? 1.55 : 1));
-  };
-  const steps = Math.max(1, Math.ceil((len(b.v) * dt) / 0.6));
-  for (let i = 0; i < steps; i++) {
-    b.p = mad(b.p, b.v, dt / steps);
-    const q = nearest(b.p);
-    if (q.d < b.r) bump(normalAt(q.pl, b.p), b.r - q.d);
-    if (q.d < b.r + 12) for (const c of COLLIDERS[q.pl.i]) { const e = capsuleDist(c, b.p); if (e.d < b.r) bump(e.n, b.r - e.d); }
-  }
-}
-
 // ---------------------------------------------------------------- bullets
 
-/** Expand one trigger pull into projectiles. Seeded, so every machine gets identical pellets. */
+/** One trigger pull: one glob. */
 export function expandShot(m) {
-  const w = WEAPONS[m.w], out = [], rand = rng(m.seed);
-  const x = anyPerp(m.d), y = cross(m.d, x);
-  for (let i = 0; i < w.count; i++) {
-    let d = m.d;
-    if (w.spread) {
-      const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * w.spread;
-      d = norm(add(d, add(mul(x, Math.cos(a) * r), mul(y, Math.sin(a) * r))));
-    }
-    out.push({
-      id: m.id + i, own: m.own, w: m.w, p: m.o.slice(), v: mul(d, w.speed * (w.count > 1 ? 0.88 + rand() * 0.24 : 1)),
-      age: 0, flown: 0, hold: m.h || 0, str: !!m.s, life: w.life * (m.mega ? 2.2 : 1), rubber: m.rubber ? 5 : 0, target: m.tg ?? -1, n: null,
-    });
-  }
-  return out;
+  return [{ id: m.id, own: m.own, w: 0, p: m.o.slice(), v: mul(m.d, WEAPONS[0].speed), age: 0, flown: 0, hold: m.h || 0, str: !!m.s, life: WEAPONS[0].life, n: null }];
 }
 
 /**
@@ -236,16 +160,7 @@ export function stepBullet(b, dt, ctx) {
   const { pl, d } = nearest(b.p), n = upAt(pl, b.p);
   const speed = len(b.v) || 1;
 
-  if (w.kind === 'lob') {
-    b.v = mad(b.v, n, -26 * (1 - 0.7 * smooth(14, 60, d)) * dt);
-  } else if (w.kind === 'bee') {
-    const t = ctx && ctx.targetPos ? ctx.targetPos(b) : null;
-    if (t && b.age > 0.25) {
-      let to = norm(sub(t, b.p));
-      if (d < 3) to = norm(mad(to, n, 0.9));
-      b.v = mul(norm(add(b.v, mul(to, speed * 5.5 * dt))), w.speed);
-    } else b.v = mad(b.v, n, (3 - Math.min(d, 6)) * 4 * dt);
-  } else if (b.str && b.age < b.hold) {
+  if (b.str && b.age < b.hold) {
     b.n = null; // clear line of sight: fly dead straight to the aim point first
   } else {
     const s = dot(b.v, n) / speed;
@@ -289,11 +204,7 @@ export function stepBullet(b, dt, ctx) {
       }
     if (hit) {
       b.hitN = hit;
-      const vn = dot(b.v, hit);
-      if (b.rubber > 0 && w.kind !== 'lob' && vn < 0) {
-        b.rubber--; b.v = mad(b.v, hit, -2 * vn); b.p = mad(b.p, hit, 0.3); b.n = null; b.hold = 0;
-      } else if (w.kind === 'bee' && vn < 0) { b.v = mad(b.v, hit, -1.6 * vn); b.p = mad(b.p, hit, 0.2); }
-      else if (vn < 0 || q.d < -0.5) return 1;
+      if (dot(b.v, hit) < 0 || q.d < -0.5) return 1;
     }
   }
   b.flown += speed * dt;
@@ -335,14 +246,4 @@ export function muzzle(p, up, look, r) {
   return add(p, add(mul(look, r * 0.9 + 0.35), add(mul(right, r * 0.5), mul(up, r * 0.15))));
 }
 
-/** The vacuum gun's victim: nearest body inside a cone. */
-export function slurpTarget(me, look, list) {
-  let best = null, bd = 13;
-  for (const o of list) {
-    if (o === me || !o.alive) continue;
-    const d = sub(o.p, me.p), l = len(d), gap = l - me.r - o.r;
-    if (gap < bd && dot(d, look) / (l || 1) > 0.72) { bd = gap; best = o; }
-  }
-  return best;
-}
 export { PLANETS };
