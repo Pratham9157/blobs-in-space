@@ -29,6 +29,9 @@
   <div id="pad">
     <button data-act="fire" aria-label="Shoot"><img alt=""><u></u></button>
     <button data-act="jump">Jump</button>
+    <button data-act="gun0" class="gun" aria-label="Glob"><img alt=""></button>
+    <button data-act="gun1" class="gun" aria-label="Sneeze"><img alt=""></button>
+    <button data-act="gun2" class="gun" aria-label="Long Goodbye"><img alt=""></button>
   </div>
 </div>
 
@@ -41,6 +44,7 @@
   <div id="feed"></div>
   <div id="scale"><b id="kg">100</b><small>kg</small></div>
 
+  <div id="arms"><p><b id="wname"></b> <span id="wblurb"></span></p><div id="slots"></div></div>
   <div id="tip"></div>
   <div id="shout"><h2></h2><p></p></div>
   <div id="dead"><h2></h2><p></p></div>
@@ -98,11 +102,14 @@
         <dt class="t">Right thumb</dt><dd class="t">Look. Dragging from a button works too</dd>
         <dt class="t">Big button</dt><dd class="t">Shoot. Hold and drag to aim</dd>
         <dt class="t">Jump</dt><dd class="t">Again in the air for a second jump</dd>
+        <dt class="t">Small guns</dt><dd class="t">Switch gun</dd>
         <dt>W A S D, mouse</dt><dd>Move, look, click to shoot</dd>
         <dt>Space</dt><dd>Jump. Again in the air for a second jump</dd>
+        <dt>1 2 3, Q or wheel</dt><dd>Switch gun</dd>
         <dt>Tab</dt><dd>Everyone's score</dd>
       </dl>
-      <p class="how">Hits steal weight from the other blob, and you keep half. Weight is your health: under 30kg you pop. Aim level and the shot follows the ground all the way round the planet. Most pops in 4 minutes wins.</p>
+      <p class="how">Hits steal weight from the other blob, and you keep half. Weight is your health: under 30kg you pop. Most pops in 4 minutes wins.</p>
+      <p class="how"><b>GLOB</b> curves round the planet if you aim level, but fades with distance: a shot from the far side only tickles. <b>SNEEZE</b> is six pellets for close fights. <b>LONG GOODBYE</b> flies straight and hits hard, but reloads slowly.</p>
 
     </details>
   </div>

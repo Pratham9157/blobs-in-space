@@ -14,7 +14,7 @@ for (const map of MAP_IDS) for (let g = 0; g < 4; g++) {
       const p = people.length && pick(people), q = pick([...r.players.values()]);
       if (p && q && Math.random() < 0.3) {
         if (p.alive && q.alive && Math.random() < 0.2) p.p = q.p.slice(); // humans own their position
-        r.onMessage(p, pick([{ t: 'vote', i: pick([0, 1, 2, 9, 'x', -1]) }, { t: 'map', map: pick(['nope', 'constructor', ...MAP_IDS]) }, { t: 'f', o: p.p, d: [Math.random() - 0.5, 1, Math.random()], seed: 1 }, { t: 'f' }, { t: 'f', o: p.p, d: [NaN, 1, 0] }, { t: 'fill', n: pick([1e9, -3, 4.5, 3]) }, { t: 'aids', a: { shoot: true } }, {}]));
+        r.onMessage(p, pick([{ t: 'vote', i: pick([0, 1, 2, 9, 'x', -1]) }, { t: 'map', map: pick(['nope', 'constructor', ...MAP_IDS]) }, { t: 'f', o: p.p, d: [Math.random() - 0.5, 1, Math.random()], w: pick([0, 1, 2, 3, -1, 'length', 1.5, undefined]), seed: 1 }, { t: 'f' }, { t: 'f', o: p.p, d: [NaN, 1, 0] }, { t: 'fill', n: pick([1e9, -3, 4.5, 3]) }, { t: 'aids', a: { shoot: true } }, {}]));
       }
       const t = performance.now();
       r.tick();

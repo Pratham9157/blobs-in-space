@@ -6,11 +6,15 @@ A multiplayer shooter for 1 to 20 blobs, in the browser, on phones and computers
 
 ![Blobs in Space](public/pics/share.png)
 
-**One gun, the same for everyone.** No pickups, no random events, no luck. You win by aiming better and moving better.
+**Three guns, the same three for everyone.** No pickups, no random events, no luck. Switch any time; picking the right one for the distance is part of the skill.
+
+| Gun | Good for |
+|---|---|
+| **Glob** | All-rounder. Aim level and it follows the ground round the planet, but it fades with distance: a hit from the far side only does a quarter. |
+| **Sneeze** | Six pellets. Pops someone in two blasts up close, barely tickles past 25 m. |
+| **Long Goodbye** | Straight, fast and hard at any range: three hits pop. Slow to reload, so a miss costs you. |
 
 **Weight is your health.** Every hit steals weight from the other blob and you keep half of it. Under 30 kg you pop. Getting big is a trade: more to lose before you pop, but you are easier to hit.
-
-**Level shots follow the ground all the way round the planet.** Miss and the bullet comes back round, so watch your back.
 
 **Most pops in 4 minutes wins.** Weight stolen breaks a tie.
 
@@ -35,6 +39,7 @@ After each round everyone votes on the next map. To pick one yourself, open the 
 | Left thumb | Walk | WASD |
 | Right thumb | Look | Mouse |
 | The big button | Shoot | Click |
+| The small guns | Switch gun | 1, 2, 3, Q or wheel |
 | Jump | Jump, and again in the air | Space |
 | Tap the scores | Everyone's score | Tab |
 
@@ -60,7 +65,7 @@ To put it on Vercel, run `vercel --prod`. `build.mjs` gathers the static files a
 
 ## Tinkering
 
-- `shared/weapons.js`: the gun's numbers
+- `shared/weapons.js`: every gun's numbers, and how damage fades with distance
 - `shared/world.js`: the maps. Add one to `MAPS` and it joins the vote
 - `server/bots.js`: how the bots choose, move and aim
 - `shared/physics.js`: movement and bullet bending

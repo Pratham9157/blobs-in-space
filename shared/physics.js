@@ -144,9 +144,19 @@ function hitSurface(s, n, base, bounce) {
 
 // ---------------------------------------------------------------- bullets
 
-/** One trigger pull: one glob. */
+/** One trigger pull: one bullet, or a handful of pellets spread by the shot's seed (the same on every machine). */
 export function expandShot(m) {
-  return [{ id: m.id, own: m.own, w: 0, p: m.o.slice(), v: mul(m.d, WEAPONS[0].speed), age: 0, flown: 0, hold: m.h || 0, str: !!m.s, life: WEAPONS[0].life, n: null }];
+  const w = WEAPONS[m.w] || WEAPONS[0], out = [], rand = rng(m.seed >>> 0);
+  const x = anyPerp(m.d), y = cross(m.d, x);
+  for (let i = 0; i < w.count; i++) {
+    let d = m.d;
+    if (w.spread) {
+      const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * w.spread;
+      d = norm(add(d, add(mul(x, Math.cos(a) * r), mul(y, Math.sin(a) * r))));
+    }
+    out.push({ id: m.id + i, own: m.own, w: m.w | 0, p: m.o.slice(), v: mul(d, w.speed), age: 0, flown: 0, hold: w.straight ? 99 : m.h || 0, str: w.straight || !!m.s, life: w.life, n: null });
+  }
+  return out;
 }
 
 /**
@@ -160,7 +170,7 @@ export function stepBullet(b, dt, ctx) {
   const { pl, d } = nearest(b.p), n = upAt(pl, b.p);
   const speed = len(b.v) || 1;
 
-  if (b.str && b.age < b.hold) {
+  if (w.straight || (b.str && b.age < b.hold)) {
     b.n = null; // clear line of sight: fly dead straight to the aim point first
   } else {
     const s = dot(b.v, n) / speed;

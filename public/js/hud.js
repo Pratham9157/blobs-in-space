@@ -1,4 +1,5 @@
 import { MAPS } from '/shared/world.js';
+import { WEAPONS } from '/shared/weapons.js';
 
 const $ = (s) => document.querySelector(s);
 export const hex = (c) => '#' + c.toString(16).padStart(6, '0');
@@ -6,7 +7,7 @@ const el = (tag, text, cls) => { const e = document.createElement(tag); if (text
 const plural = (n) => `${n} pop${n === 1 ? '' : 's'}`;
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
-const VERB = { shot: ['popped', 'splatted', 'deflated'], lava: ['cooked'], hole: ['drained'] };
+const VERB = { 0: ['popped', 'splatted', 'deflated'], 1: ['sneezed on', 'blew away'], 2: ['said goodbye to', 'retired'], lava: ['cooked'], hole: ['drained'] };
 const ALONE = { lava: 'touched the lava', hole: 'fell down the drain' };
 
 /** A picture tile: what it looks like first, the name second. */
@@ -20,10 +21,31 @@ export function tile(src, name, sub) {
 export const mapPic = (id) => `/pics/map-${id}.webp`;
 
 export class Hud {
-  constructor(icon) {
+  constructor(icons, onPick) {
+    this.icons = icons;
     this.fire = $('#pad [data-act=fire]');
-    this.fire.firstChild.src = icon;
+    this.guns = WEAPONS.map((w, i) => {
+      const b = $(`#pad [data-act=gun${i}]`), d = el('div'), im = el('img');
+      b.firstChild.src = icons[i]; b.style.setProperty('--c', hex(w.color));
+      im.src = icons[i]; im.alt = ''; d.style.setProperty('--c', hex(w.color));
+      d.append(el('span', i + 1), im);
+      d.addEventListener('pointerdown', (e) => { e.preventDefault(); onPick(i); });
+      $('#slots').append(d);
+      return { b, d };
+    });
     this.kg = 100; this.marks = []; this.floats = []; this.cd = -1;
+  }
+
+  /** The gun in your hand. Its name shows for a moment after you switch. */
+  weapon(i) {
+    const w = WEAPONS[i];
+    this.guns.forEach((g, k) => { g.b.classList.toggle('on', k === i); g.d.classList.toggle('on', k === i); });
+    this.fire.firstChild.src = this.icons[i];
+    this.fire.style.setProperty('--c', hex(w.color));
+    $('#wname').textContent = w.name; $('#wname').style.color = hex(w.color); $('#wblurb').textContent = w.blurb;
+    const t = $('#arms p');
+    t.classList.add('on');
+    clearTimeout(this.nameOff); this.nameOff = setTimeout(() => t.classList.remove('on'), 3000);
   }
 
   /** f: 1 just fired, 0 ready. Shown as a ring round the crosshair and a fill on the shoot button. */
@@ -97,7 +119,7 @@ export class Hud {
     if (!mine && (v.bot || !by || by.bot)) return; // bots falling out with bots is not news
     const far = e.k === 'shot' && e.d > 110 ? ` from ${e.d}m, all the way round` : '';
     if (!by || by === v) this.say([v, ' ' + (ALONE[e.k] || 'popped')], mine);
-    else this.say([by, ` ${pick(VERB[e.k] || ['popped'])} `, v, far], mine);
+    else this.say([by, ` ${pick(VERB[e.k === 'shot' ? e.w : e.k] || ['popped'])} `, v, far], mine);
   }
 
   hit() { const c = $('#cross'); c.classList.remove('hit'); void c.offsetWidth; c.classList.add('hit'); }
@@ -105,12 +127,15 @@ export class Hud {
   dead(title, text) { $('#dead').classList.toggle('on', !!title); if (title) { $('#shout').classList.remove('on'); this.tip(''); $('#dead h2').textContent = title; $('#dead p').textContent = text; } }
   warn(v) { $('#warn').style.opacity = v.toFixed(2); }
 
-  float(world, text, color) {
+  /** key: hits on the same thing within a moment (a blast of pellets) add up into one number. */
+  float(world, text, color, key, n) {
+    const same = key && this.floats.find((f) => f.key === key && f.t < 0.15);
+    if (same) { same.n += n; same.e.textContent = `${Math.max(1, Math.round(same.n))}kg`; same.p = world; return; }
     if (this.floats.length > 24) this.floats.shift().e.remove();
     const e = el('b', text);
     e.style.color = color;
     $('#floats').append(e);
-    this.floats.push({ e, p: world, t: 0, dx: (Math.random() - 0.5) * 50, text });
+    this.floats.push({ e, p: world, t: 0, dx: (Math.random() - 0.5) * 50, text, key, n });
   }
   /** proj(p) -> {x, y, front} in pixels */
   updateFloats(dt, proj) {

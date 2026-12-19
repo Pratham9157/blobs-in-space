@@ -5,7 +5,7 @@
 import { mad, len, dist, norm, clamp, reject, finite3, mul, sub, dot } from '../shared/vec.js';
 import { MAPS, PLANETS, HOLE, useWorld, nearest, upAt, surfacePoint, onLava, project } from '../shared/world.js';
 import { radiusOf, expandShot, stepBullet } from '../shared/physics.js';
-import { GLOB, POP_MASS, START_MASS, HATS, COLORS } from '../shared/weapons.js';
+import { WEAPONS, KEEP, damage, POP_MASS, START_MASS, HATS, COLORS } from '../shared/weapons.js';
 import { F, packSnap, unpackState } from '../shared/proto.js';
 import { makeBrain, driveBot, BOT_NAMES } from './bots.js';
 
@@ -57,7 +57,7 @@ export class Room {
     const p = {
       id: this.freeId(), ws, bot: !ws, name: info.name, color: info.color, hat: info.hat,
       mass: START_MASS, r: 1, p: [0, 200, 0], v: [0, 0, 0], look: [1, 0, 0], flags: 0,
-      alive: false, safe: false, safeUntil: 0, respawnAt: 0, epoch: 0, ping: 0, hist: [], lastFire: -9,
+      alive: false, safe: false, safeUntil: 0, respawnAt: 0, epoch: 0, ping: 0, hist: [], lastFire: -9, wep: 0, reload: 0,
       stats: freshStats(), lastHurt: null, lavaAt: 0,
     };
     this.players.set(p.id, p);
@@ -225,7 +225,7 @@ export class Room {
     if (by === v) by = null;
     amount = Math.min(amount, v.mass - POP_MASS + 0.01);
     v.mass -= amount;
-    if (by) { this.gain(by, amount * GLOB.keep); by.stats.stolen += amount * GLOB.keep; v.lastHurt = { by, at: this.time }; }
+    if (by) { this.gain(by, amount * KEEP); by.stats.stolen += amount * KEEP; v.lastHurt = { by, at: this.time }; }
     this.emit('hit', { v: v.id, by: by ? by.id : 0, a: Math.round(amount * 10) / 10, k: info.k });
     if (v.mass <= POP_MASS + 0.02) this.pop(v, by, info);
   }
@@ -236,17 +236,21 @@ export class Room {
     v.respawnAt = this.time + RESPAWN;
     v.stats.deaths++;
     if (by) { by.stats.kills++; by.stats.stolen += 40; this.gain(by, 40); this.emit('score', { id: by.id, s: by.stats.kills }); }
-    this.emit('pop', { v: v.id, by: by ? by.id : 0, k: info.k, d: Math.round(info.dist || 0), p: r2(v.p) });
+    this.emit('pop', { v: v.id, by: by ? by.id : 0, k: info.k, w: info.w, d: Math.round(info.dist || 0), p: r2(v.p) });
   }
 
   shoot(p, m) {
-    if (!p.alive || this.phase !== 'play' || this.time - p.lastFire < (GLOB.rate / 1000) * 0.85) return;
-    p.lastFire = this.time;
+    m.w = m.w ?? 0;
+    const w = Number.isInteger(m.w) ? WEAPONS[m.w] : null;
+    // the reload belongs to the gun you last fired, so switching guns never skips it
+    if (!w || !p.alive || this.phase !== 'play' || this.time - p.lastFire < p.reload * 0.85) return;
+    p.lastFire = this.time; p.reload = w.rate / 1000; p.wep = m.w;
     p.safe = false;
     p.stats.fired++;
-    const shot = { id: this.nextBullet++, own: p.id, w: 0, o: r2(m.o), d: norm(m.d), h: clamp(+m.h || 0, 0, 2), s: m.s ? 1 : 0, seed: m.seed >>> 0, c: m.c };
+    const shot = { id: this.nextBullet, own: p.id, w: m.w, o: r2(m.o), d: norm(m.d), h: clamp(+m.h || 0, 0, 2), s: m.s ? 1 : 0, seed: m.seed >>> 0, c: m.c };
     this.emit('shot', shot);
-    for (const b of expandShot(shot)) { b.owner = p; this.bullets.push(b); }
+    this.nextBullet += w.count;
+    for (const b of expandShot(shot)) { b.owner = p; b.sid = shot.id; this.bullets.push(b); }
   }
 
   // Where did the shooter see this player? Rewind by their lag, fading to "now" for long flights.
@@ -269,17 +273,18 @@ export class Room {
       for (const o of this.players.values()) {
         if (!o.alive || o === b.owner) continue; // your own shots never come back for you
         const c = this.posFor(o, b), t = clamp(dot(sub(c, from), seg) / L2, 0, 1);
-        if (t < bestT && dist(mad(from, seg, t), c) < o.r + GLOB.size + 0.3) { bestT = t; hitP = o; }
+        if (t < bestT && dist(mad(from, seg, t), c) < o.r + WEAPONS[b.w].size + 0.3) { bestT = t; hitP = o; }
       }
       if (hitP) {
         const at = mad(from, seg, bestT);
         this.emit('gone', { id: b.id, p: r2(at), hit: hitP.id });
         if (hitP.safe) continue;
         const own = b.owner;
-        own.stats.hits++;
+        if (own.lastHitShot !== b.sid) { own.lastHitShot = b.sid; own.stats.hits++; } // a shotgun blast is one shot
         if (b.flown > own.stats.longest) own.stats.longest = b.flown;
-        this.push(hitP, mul(norm(b.v), GLOB.knock));
-        this.hurt(hitP, GLOB.dmg + GLOB.pct * hitP.mass, own, { k: 'shot', dist: b.flown });
+        const w = WEAPONS[b.w];
+        this.push(hitP, mul(norm(b.v), w.knock));
+        this.hurt(hitP, damage(w, b.flown, hitP.mass), own, { k: 'shot', w: b.w, dist: b.flown });
         continue;
       }
       if (res === 0) { keep.push(b); continue; }
@@ -319,7 +324,7 @@ export class Room {
   onBinary(p, buf) {
     const s = unpackState(buf);
     if (!s || s.epoch !== p.epoch || !p.alive) return;
-    p.p = s.p; p.v = s.v; p.look = norm(s.look); p.flags = s.flags & (F.GROUND | F.LAUNCH);
+    p.p = s.p; p.v = s.v; p.look = norm(s.look); p.flags = s.flags & (F.GROUND | F.LAUNCH); if (WEAPONS[s.wep]) p.wep = s.wep;
   }
 
   onMessage(p, m) {

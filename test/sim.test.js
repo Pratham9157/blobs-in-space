@@ -2,7 +2,7 @@
 import { add, mul, mad, dot, len, dist, norm, reject, rng, anyPerp, cross } from '../shared/vec.js';
 import { MAPS, useWorld, PLANETS, PADS, PROPS, nearest, planetDist, surfacePoint, upAt, heightAt, raycast } from '../shared/world.js';
 import { newBody, stepPlayer, stepBullet, expandShot, solveAim } from '../shared/physics.js';
-import { WEAPONS } from '../shared/weapons.js';
+import { WEAPONS, damage } from '../shared/weapons.js';
 
 let bad = 0;
 const ok = (c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) bad++; };
@@ -84,6 +84,23 @@ for (const pad of PADS) {
 
 }
 useWorld('drain');
+
+console.log('guns');
+{
+  const [G, S, L] = WEAPONS;
+  ok(damage(G, 10, 100) === G.dmg + G.pct * 100, `glob up close: ${damage(G, 10, 100).toFixed(1)}kg`);
+  ok(damage(G, 150, 100) < damage(G, 10, 100) * 0.3, `glob all the way round: ${damage(G, 150, 100).toFixed(1)}kg`);
+  ok(damage(L, 200, 100) === damage(L, 5, 100), 'the long gun does not fade');
+  const pops = (w, d) => Math.ceil(70 / (damage(w, d, 100) * w.count));
+  ok(pops(S, 5) <= 2 && pops(S, 35) >= 4, `sneeze pops in ${pops(S, 5)} up close, ${pops(S, 35)} far away (all pellets hitting)`);
+  ok(pops(L, 60) === 3, `long gun pops in ${pops(L, 60)} hits at any range`);
+  const p = surfacePoint(PLANETS[0], r, 1.3), d = anyPerp(upAt(PLANETS[0], p));
+  const a = expandShot({ id: 10, own: 0, w: 1, o: p, d, seed: 99, h: 0 }), b = expandShot({ id: 10, own: 0, w: 1, o: p, d, seed: 99, h: 0 });
+  ok(a.length === S.count && a.every((x, i) => x.id === 10 + i && dot(x.v, b[i].v) / len(x.v) / len(b[i].v) > 0.99999), 'pellets spread the same way everywhere');
+  const [x] = expandShot({ id: 1, own: 0, w: 2, o: p, d, seed: 1, h: 0 }), v0 = norm(x.v);
+  for (let i = 0; i < 20; i++) stepBullet(x, 1 / 60, {});
+  ok(dot(norm(x.v), v0) > 0.9999, 'the long gun flies straight off a level shot');
+}
 
 console.log('speed');
 {

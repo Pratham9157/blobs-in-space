@@ -1,10 +1,10 @@
-// Bots move with the same code as people and shoot the same gun. Each one has a fixed skill:
+// Bots move with the same code as people and carry the same three guns, picked by range. Each one has a fixed skill:
 // how long it takes to react, and how far its shots stray. Nothing else about them is random,
 // so you can learn how to beat them.
 import { add, sub, mul, mad, dot, cross, len, dist, norm, reject, clamp, anyPerp } from '../shared/vec.js';
 import { PADS, PLANETS, nearest, upAt, onLava, headTo, raycast, project } from '../shared/world.js';
 import { newBody, stepPlayer, solveAim, muzzle } from '../shared/physics.js';
-import { GLOB } from '../shared/weapons.js';
+import { WEAPONS, SWITCH } from '../shared/weapons.js';
 import { F } from '../shared/proto.js';
 
 export const BOT_NAMES = [
@@ -22,7 +22,8 @@ export function makeBrain(p) {
     // a spread of players, from clumsy to decent. Nobody is perfect
     react: 0.35 + rand() * 0.3, // seconds before the first shot at a new target
     error: 0.03 + rand() * 0.04, // radians of aim error
-    range: 13 + rand() * 9, // the distance it likes to fight at
+    // the distance it likes to fight at, which decides its favourite gun: brawlers, middlers, snipers
+    range: ((k) => (k < 0.3 ? 6 + rand() * 4 : k < 0.6 ? 34 + rand() * 10 : 14 + rand() * 8))(rand()),
     reset(q) { this.s = newBody(q.p, upAt(nearest(q.p).pl, q.p)); this.s.v = q.v.slice(); this.target = null; this.think = 0; this.goal = null; this.hop = null; this.from = null; },
     push(v) { this.s.v = add(this.s.v, v); this.s.grounded = false; this.s.air = 1; },
   };
@@ -144,10 +145,15 @@ export function driveBot(room, p, dt) {
   if (!tg || room.phase !== 'play' || t < b.fireAt || t - b.seenAt < b.react) return;
   const gap = dist(tg.p, s.p);
   if (gap > RANGE) return;
-  b.fireAt = t + (GLOB.rate / 1000) * (1.25 + rand() * 0.5);
-  const lead = mad(tg.p, tg.v, clamp(gap / GLOB.speed, 0, 0.8));
-  const o = muzzle(s.p, s.up, look, p.r), m = solveAim(o, lead, 0);
+  const o = muzzle(s.p, s.up, look, p.r), line = clear(o, tg.p);
+  // the right tool for the distance: pellets up close, the long gun across open ground, the glob otherwise
+  const want = line && gap < 13 ? 1 : line && gap > 32 ? 2 : 0;
+  if (want !== p.wep) { p.wep = want; b.fireAt = t + SWITCH + 0.1; return; }
+  const w = WEAPONS[p.wep];
+  b.fireAt = t + (w.rate / 1000) * (1.25 + rand() * 0.5);
+  const lead = mad(tg.p, tg.v, clamp(gap / w.speed, 0, 0.8));
+  const m = w.straight ? { d: norm(sub(lead, o)), h: 0, s: 1 } : solveAim(o, lead, 0);
   const e = b.error;
   m.d = norm(add(m.d, [(rand() - 0.5) * e * 2, (rand() - 0.5) * e * 2, (rand() - 0.5) * e * 2]));
-  room.shoot(p, { o, ...m, seed: 1 });
+  room.shoot(p, { o, ...m, w: p.wep, seed: (rand() * 4e9) >>> 0 });
 }
