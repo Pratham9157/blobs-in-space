@@ -61,7 +61,7 @@ Open http://localhost:3000. Your own copy has no time limit.
 - **Friends on your Wi-Fi or hotspot:** they scan the code on the menu. If Windows asks, allow Node through the firewall.
 - **Friends anywhere else:** keep the game running and run `npm run share` in a second terminal. It prints a temporary public link ending in `trycloudflare.com`. Open that link yourself too, so that Invite friends shares the right address. The link stops working when you close it.
 
-To put it on Vercel, run `vercel --prod`. `build.mjs` gathers the static files and `api/ws.js` runs the game server as a function. Vercel closes every connection after five minutes, so the game quietly moves each player to a new one before that happens. Everyone in a room has to reach the same running copy of the function. That is normal at this size, but Vercel does not promise it. Any Node host that supports WebSockets also works with `npm start`.
+To put it on Vercel, run `vercel --prod`. `build.mjs` gathers the static files and `api/ws.js` runs the game server as a function. Vercel closes every connection after five minutes, so the game quietly moves each player to a new one before that happens. Vercel runs several copies of the function and picks one at random for each connection, so the copy running a room notes it in Vercel's Runtime Cache, and anyone who reaches a different copy dials again until they find it (`server/directory.js`). `/api/ws?about` shows which copy answered and whether the cache is shared. Any Node host that supports WebSockets also works with `npm start`.
 
 ## Tinkering
 

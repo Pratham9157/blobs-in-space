@@ -174,15 +174,27 @@ function connect(swap = false) {
       return;
     }
     if (m.t === 'full') { onEvent(m); return; }
+    if (m.t === 'elsewhere') { ws.elsewhere = true; return; } // the room is in another copy of the server: dial again
     if (!live || net.ws !== ws) return;
     if (Array.isArray(m)) m.forEach(onEvent); else onEvent(m);
   };
   ws.onclose = () => {
+    if (ws.elsewhere) { redial(ws, swap); return; }
     if (net.next === ws) { net.next = null; if (net.ws.readyState > 1) lost(); else setTimeout(() => { if (net.joined && !net.next && net.ws.readyState === 1) connect(true); }, 2500); return; }
     if (net.ws === ws && !net.next) lost();
   };
 }
-function ready() { $('#play').disabled = false; $('#play').textContent = 'Play'; $('#status').textContent = ''; }
+/** Each dial reaches a random copy of the server, so the right one is usually a try or two away. */
+function redial(ws, swap) {
+  net.hops = (net.hops || 0) + 1;
+  const wait = Math.min(1500, 60 + net.hops * 40) * (0.6 + Math.random() * 0.8);
+  if (net.hops > 4 && !net.joined) $('#status').textContent = 'Finding your friends\u2019 game';
+  if (swap || net.next === ws) { net.next = null; setTimeout(() => { if (net.joined && !net.next && net.ws.readyState === 1) connect(true); }, wait); return; }
+  if (net.ws !== ws) return;
+  if (net.joined) { lost(); return; } // moved to another copy mid-game: the usual "hang on"
+  setTimeout(connect, wait);
+}
+function ready() { net.hops = 0; $('#play').disabled = false; $('#play').textContent = 'Play'; $('#status').textContent = ''; }
 /** No line at all. Keep the picture on screen for a while: usually we are back in a second. */
 function lost() {
   if (net.joined) {

@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Room, MAX_PLAYERS } from './room.js';
+import { Directory } from './directory.js';
 
 // Hosts like Vercel close every connection after a few minutes. Clients are told how long they
 // have, and move to a fresh connection before it runs out, keeping the same player.
@@ -9,8 +10,9 @@ const TTL = process.env.VERCEL ? 300 : Number(process.env.TTL) || 0;
 const INST = randomUUID().slice(0, 8); // two people only share a game if they reach the same copy of this process
 
 const rooms = new Map();
-const getRoom = (raw) => {
-  const name = String(raw || 'main').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20) || 'main';
+const dir = new Directory(INST, !!process.env.VERCEL);
+const roomName = (raw) => String(raw || 'main').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20) || 'main';
+const getRoom = (name) => {
   if (!rooms.has(name)) {
     if (rooms.size >= 12) return null;
     // the public room keeps bots so nobody plays alone; a room made for friends starts with only people
@@ -23,18 +25,29 @@ let clock = null;
 function run() {
   clock ??= setInterval(() => {
     for (const [name, room] of rooms) {
-      if (room.empty) { rooms.delete(name); continue; }
+      if (room.empty) { rooms.delete(name); dir.release(name); continue; }
       try { room.update(); } catch (e) { console.error(`[${name}]`, e); }
     }
     if (!rooms.size) { clearInterval(clock); clock = null; } // nobody here: cost nothing
   }, 8);
 }
 
+/** For checking a deployment: which copy answered, and whether the copies can see each other. */
+export const about = () => ({ inst: INST, shared: dir.shared, rooms: [...rooms.keys()], owned: [...dir.owned] });
+
 export function attach(server) {
   const wss = new WebSocketServer({ server, maxPayload: 4096 });
   wss.on('error', () => {}); // startup errors are reported once, by the http server
-  wss.on('connection', (ws, req) => {
-    const room = getRoom(new URL(req.url, 'http://x').searchParams.get('room'));
+  // a room lives in one copy of this process; everybody else is sent to dial again until they reach it
+  dir.onLost = (name) => { const room = rooms.get(name); if (room) room.evict(); };
+  wss.on('connection', async (ws, req) => {
+    const name = roomName(new URL(req.url, 'http://x').searchParams.get('room'));
+    if (!(await dir.mine(name, rooms.has(name) && !rooms.get(name).empty))) {
+      if (ws.readyState === 1) { ws.send(JSON.stringify({ t: 'elsewhere' })); ws.close(4001, 'elsewhere'); }
+      return;
+    }
+    if (ws.readyState !== 1) return;
+    const room = getRoom(name);
     if (!room) { ws.close(1013, 'Too many rooms'); return; }
     let me = null, budget = 200, refill = performance.now(), sentAt = 0, heard = performance.now();
     ws.binaryType = 'nodebuffer';

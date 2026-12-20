@@ -84,6 +84,12 @@ export class Room {
   emitAids() { this.emit('aids', { host: this.host, now: this.aids, next: this.nextAids }); }
 
   /** Their connection went away. Keep their place for a little while. */
+  /** Another copy of the server has this room: send everyone there (they dial again and land in it). */
+  evict() {
+    for (const ws of [...this.humans.map((p) => p.ws), ...this.watchers]) if (ws && ws.readyState === 1) { ws.send(JSON.stringify({ t: 'elsewhere' })); ws.close(4001, 'elsewhere'); }
+    for (const p of [...this.humans]) this.remove(p);
+    this.watchers.clear();
+  }
   away(p) { p.ws = null; p.backBy = this.time + 20; p.flags = 0; p.v = [0, 0, 0]; }
   /** Same player, new connection. */
   resume(ws, key) {
