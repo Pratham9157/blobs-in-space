@@ -6,7 +6,6 @@
 // it fresh. A connection that reaches any other copy is told to dial again until it gets the right one.
 // Run locally there is only one copy, and none of this happens.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { getCache } from '@vercel/functions';
 
 const FRESH = 30; // seconds: a claim older than this belongs to a copy that has gone
 const BEAT = 10; // how often a copy renews its claims
@@ -29,20 +28,32 @@ export class Directory {
     this.on = on || !!file;
     this.owned = new Set();
     this.onLost = null; // (name) => void: another copy has the room, so send its people over there
-    this.cache = file ? fileCache(file) : on ? getCache({ namespace: 'blobs-rooms' }) : null;
+    this.file = file ? fileCache(file) : null;
+    this.live = null; // Vercel hands the shared cache to each request; the newest one is kept for the renewals
     this.timer = null;
+    this.errors = 0; this.lastError = '';
   }
+  /** Call while handling a request: picks up Vercel's shared cache from the request's context. */
+  capture() {
+    const c = globalThis[Symbol.for('@vercel/request-context')]?.get?.()?.cache;
+    if (c) this.live = c;
+    return !!c;
+  }
+  get cache() { return this.file || this.live; }
   /** True when the cache really is shared. Without it every copy only sees itself. */
-  get shared() { return !!(process.env.BLOBS_DIR_FILE || (process.env.RUNTIME_CACHE_ENDPOINT && process.env.RUNTIME_CACHE_HEADERS)); }
+  get shared() { return !!this.cache; }
+  key(name) { return 'blobs-rooms$' + name; }
 
   async read(name) {
     try {
-      const v = await this.cache.get(name);
+      if (!this.cache) return null;
+      const v = await this.cache.get(this.key(name));
       return v && typeof v === 'object' && typeof v.inst === 'string' && Date.now() - v.at < FRESH * 1000 ? v : null;
-    } catch { return null; }
+    } catch (e) { this.errors++; this.lastError = String(e?.message || e); return null; }
   }
   async write(name) {
-    try { await this.cache.set(name, { inst: this.inst, at: Date.now() }, { ttl: FRESH * 2, name: 'room' }); } catch { /* the cache is down: carry on alone */ }
+    if (!this.cache) return;
+    try { await this.cache.set(this.key(name), { inst: this.inst, at: Date.now() }, { ttl: FRESH * 2, name: 'room' }); } catch (e) { this.errors++; this.lastError = String(e?.message || e); } // the cache is down: carry on alone
   }
 
   /** Should this copy serve the room? `here`: it is already running here with people in it. */
@@ -81,6 +92,6 @@ export class Directory {
   async release(name) {
     if (!this.on || !this.owned.delete(name)) return;
     const v = await this.read(name);
-    if (v && v.inst === this.inst) try { await this.cache.delete(name); } catch { /* it will expire */ }
+    if (v && v.inst === this.inst) try { await this.cache.delete(this.key(name)); } catch { /* it will expire */ }
   }
 }

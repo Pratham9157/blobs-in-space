@@ -33,7 +33,10 @@ function run() {
 }
 
 /** For checking a deployment: which copy answered, and whether the copies can see each other. */
-export const about = () => ({ inst: INST, shared: dir.shared, rooms: [...rooms.keys()], owned: [...dir.owned] });
+export const about = async (raw) => {
+  const name = roomName(raw), here = dir.capture(), v = dir.on ? await dir.read(name) : null;
+  return { inst: INST, cacheInRequest: here, shared: dir.shared, room: name, owner: v?.inst ?? null, claimAge: v ? Math.round((Date.now() - v.at) / 1000) : null, errors: dir.errors, lastError: dir.lastError, rooms: [...rooms.keys()], owned: [...dir.owned] };
+};
 
 export function attach(server) {
   const wss = new WebSocketServer({ server, maxPayload: 4096 });
@@ -41,6 +44,7 @@ export function attach(server) {
   // a room lives in one copy of this process; everybody else is sent to dial again until they reach it
   dir.onLost = (name) => { const room = rooms.get(name); if (room) room.evict(); };
   wss.on('connection', async (ws, req) => {
+    dir.capture();
     const name = roomName(new URL(req.url, 'http://x').searchParams.get('room'));
     if (!(await dir.mine(name, rooms.has(name) && !rooms.get(name).empty))) {
       if (ws.readyState === 1) { ws.send(JSON.stringify({ t: 'elsewhere' })); ws.close(4001, 'elsewhere'); }
