@@ -12,11 +12,16 @@ const INST = randomUUID().slice(0, 8); // two people only share a game if they r
 const rooms = new Map();
 const dir = new Directory(INST, !!process.env.VERCEL);
 const roomName = (raw) => String(raw || 'main').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20) || 'main';
-const getRoom = (name) => {
+dir.stateOf = (name) => rooms.get(name)?.save() ?? null;
+const getRoom = (name, saved) => {
   if (!rooms.has(name)) {
     if (rooms.size >= 12) return null;
     // the public room keeps bots so nobody plays alone; a room made for friends starts with only people
-    rooms.set(name, new Room(name, { round: Number(process.env.ROUND) || undefined, fill: name === 'main' ? undefined : 0 }));
+    const opts = { round: Number(process.env.ROUND) || undefined, fill: name === 'main' ? undefined : 0 };
+    let room = null;
+    try { room = saved ? Room.restore(name, saved, opts) : null; } catch (e) { console.error(`[${name}] could not restore`, e); }
+    if (room) console.log(`[${name}] carried on here with ${room.humans.length} saved seats`);
+    rooms.set(name, room || new Room(name, opts));
   }
   return rooms.get(name);
 };
@@ -45,13 +50,15 @@ export function attach(server) {
   dir.onLost = (name) => { const room = rooms.get(name); if (room) room.evict(); };
   wss.on('connection', async (ws, req) => {
     dir.capture();
-    const name = roomName(new URL(req.url, 'http://x').searchParams.get('room'));
-    if (!(await dir.mine(name, rooms.has(name) && !rooms.get(name).empty))) {
+    const q = new URL(req.url, 'http://x').searchParams, name = roomName(q.get('room')), hops = Math.min(99, Number(q.get('hop')) || 0);
+    const where = await dir.mine(name, rooms.has(name) && !rooms.get(name).empty, hops);
+    if (!where.ok) {
       if (ws.readyState === 1) { ws.send(JSON.stringify({ t: 'elsewhere' })); ws.close(4001, 'elsewhere'); }
       return;
     }
+    if (where.took) console.log(`[${name}] taken over after ${hops} redials`);
     if (ws.readyState !== 1) return;
-    const room = getRoom(name);
+    const room = getRoom(name, where.state);
     if (!room) { ws.close(1013, 'Too many rooms'); return; }
     let me = null, budget = 200, refill = performance.now(), sentAt = 0, heard = performance.now();
     ws.binaryType = 'nodebuffer';
@@ -78,6 +85,7 @@ export function attach(server) {
       try { m = JSON.parse(data); } catch { return; }
       if (!m || typeof m !== 'object') return;
       if (m.t === 'join' && !me) {
+        if (room.banned.has(String(m.cid ?? '').slice(0, 40)) && m.cid) { ws.send(JSON.stringify({ t: 'kicked' })); ws.close(4003, 'kicked'); return; }
         room.flush(); // everything before this moment is already in the init packet
         me = room.resume(ws, m.key);
         const back = !!me;

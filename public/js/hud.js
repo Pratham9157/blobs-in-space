@@ -80,7 +80,7 @@ export class Hud {
 
   clock(left, phase) {
     const s = Math.max(0, Math.ceil(left));
-    $('#time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    $('#time').textContent = phase === 'lobby' ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     const hot = phase === 'play' && s <= 30;
     $('#clock').classList.toggle('hot', hot);
     return s;
@@ -162,34 +162,71 @@ export class Hud {
     });
   }
 
-  results(r) {
+  /**
+   * Between matches. st: { results, options, list: [{id, pick, ready}], startAt, me, host, who(id) -> player, now }.
+   * Pick a map, then Ready; everyone can see where everyone else is. Nothing starts until all are ready.
+   */
+  lobby(st) {
     const s = $('#results');
-    s.hidden = !r;
-    if (!r) return;
+    s.hidden = !st;
+    if (!st) { this.cards = null; return; }
+    const small = document.body.classList.contains('touch'), r = st.results, mine = st.list.find((x) => x.id === st.me);
     const h = el('h2');
-    h.style.setProperty('--c', hex(r.title.color));
-    h.append(el('em', r.title.name), ' ' + r.title.text);
-    const two = el('div', undefined, 'two'), ol = el('ol'), aw = el('div', undefined, 'aw');
-    const small = document.body.classList.contains('touch');
-    r.board.slice(0, small ? 5 : 8).forEach((p, i) => {
-      const li = el('li');
-      li.style.setProperty('--c', hex(p.color));
-      li.append(el('span', i + 1), el('span', p.name), el('b', plural(p.score)), el('span', `${Math.round(p.stolen || 0)}kg stolen`));
-      ol.append(li);
-    });
-    for (const a of r.awards.slice(0, small ? 2 : 3)) { const p = el('p'); p.append(el('b', a.title), `${a.name} ${a.text}`); aw.append(p); }
-    two.append(ol, aw);
+    if (r) { h.style.setProperty('--c', hex(r.title.color)); h.append(el('em', r.title.name), ' ' + r.title.text); } else h.textContent = 'Pick a map, then get ready';
+    const waiting = st.list.filter((x) => !x.ready).map((x) => st.who(x.id)?.name).filter(Boolean);
+    const ask = st.startAt ? 'Everyone is ready. Here we go!' : !mine || mine.pick < 0 ? (small ? 'Tap a map' : 'Pick a map: click one, or press 1, 2 or 3')
+      : !mine.ready ? (small ? 'Then press Ready' : 'Then press Ready (or R)') : `Waiting for ${waiting.length > 3 ? waiting.length + ' people' : waiting.join(', ')}`;
     const next = el('div', undefined, 'next');
-    this.cards = r.options.map((o, i) => {
-      const b = tile(mapPic(o.map), MAPS[o.map].name);
-      b.append(el('i', ''));
-
+    this.cards = st.options.map((o, i) => {
+      const b = tile(mapPic(o.map), MAPS[o.map].name), who = el('span', undefined, 'who');
+      for (const x of st.list) if (x.pick === i) { const q = st.who(x.id); if (q) { const n = el('u', q.name); n.style.background = hex(q.color); who.append(n); } }
+      b.append(who);
+      b.setAttribute('aria-pressed', mine?.pick === i);
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.onVote(i); });
       next.append(b);
       return b;
     });
-    s.replaceChildren(h, el('p', small ? 'What next? Tap one' : 'What next? Press 1, 2 or 3', 'ask'), next, two);
+    const go = el('button', !mine || mine.pick < 0 ? 'Pick a map first' : mine.ready ? 'Not ready' : 'Ready', 'ready' + (mine?.ready ? ' on' : ''));
+    go.type = 'button'; go.disabled = !mine || mine.pick < 0;
+    go.onclick = () => this.onReady(!mine.ready);
+    const parts = [h, el('p', ask, 'ask' + (st.startAt ? ' go' : '')), next, go, this.people(st.list, st, true)];
+    if (r) {
+      const two = el('div', undefined, 'two'), ol = el('ol'), aw = el('div', undefined, 'aw');
+      r.board.slice(0, small ? 5 : 8).forEach((p, i) => {
+        const li = el('li');
+        li.style.setProperty('--c', hex(p.color));
+        li.append(el('span', i + 1), el('span', p.name), el('b', plural(p.score)), el('span', `${Math.round(p.stolen || 0)}kg stolen`));
+        ol.append(li);
+      });
+      for (const a of r.awards.slice(0, small ? 2 : 3)) { const p = el('p'); p.append(el('b', a.title), `${a.name} ${a.text}`); aw.append(p); }
+      two.append(ol, aw);
+      parts.push(el('h3', 'Last match'), two);
+    }
+    s.replaceChildren(...parts);
   }
-  voted(i) { this.cards?.forEach((c, k) => c.setAttribute('aria-pressed', k === i)); }
-  tally(n) { this.cards?.forEach((c, i) => { c.lastChild.textContent = n[i] ? '●'.repeat(Math.min(n[i], 10)) : ''; }); }
+  /** Who is here and, between matches, how far along they are. The host gets a Kick button for everybody else. */
+  people(list, st, lobby) {
+    const ul = el('ul', undefined, 'people');
+    for (const x of list) {
+      const q = st.who(x.id);
+      if (!q) continue;
+      const li = el('li'), n = el('b', q.name + (x.id === st.me ? ' (you)' : ''));
+      n.style.color = hex(q.color);
+      li.append(n);
+      if (x.id === st.host) li.append(el('small', 'host', 'tag'));
+      if (lobby) li.append(el('span', x.ready ? 'Ready' : x.pick >= 0 ? `Picked ${MAPS[st.options[x.pick].map].name}` : 'Picking a map', 'state' + (x.ready ? ' on' : x.pick >= 0 ? ' half' : '')));
+      if (st.me === st.host && x.id !== st.me) {
+        const k = el('button', 'Kick', 'kick');
+        k.type = 'button';
+        k.onclick = () => { // twice, so a slip of the thumb does not throw your friend out
+          if (k.classList.contains('sure')) { this.onKick(x.id); return; }
+          k.classList.add('sure'); k.textContent = 'Sure?';
+          setTimeout(() => { k.classList.remove('sure'); k.textContent = 'Kick'; }, 3000);
+        };
+        li.append(k);
+      }
+      ul.append(li);
+    }
+    return ul;
+  }
 }

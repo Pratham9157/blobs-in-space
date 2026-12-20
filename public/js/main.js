@@ -86,7 +86,7 @@ scene.add(dots);
 
 // ================================================================ state
 const net = { ws: null, next: null, offset: null, id: 0, joined: false, inst: null, key: null, again: false, lostAt: 0, strays: 0 };
-const game = { phase: 'play', ends: 0, results: null, fill: 6, map: 'drain' };
+const game = { phase: 'lobby', ends: 0, results: null, options: [], lobby: { list: [], startAt: 0 }, fill: 6, map: 'drain' };
 const players = new Map();
 const me = {
   alive: false, body: null, pitch: -0.12, epoch: 0, wep: 0, readyAt: 0, wait: 1, seq: 0, mass: 100, sentAt: 0, killer: 0, deadAt: 0,
@@ -123,6 +123,8 @@ function showAids() {
   const host = net.joined && aids.host === net.id, empty = ![...players.values()].some((p) => !p.bot);
   const name = players.get(aids.host)?.name ?? 'the host', late = aids.next.shoot !== aids.now.shoot || aids.next.aim !== aids.now.aim;
   $('#autorow').hidden = !aids.now.shoot;
+  $('#endmatch').hidden = !host || game.phase !== 'play';
+  showPeople();
   $('#fill').disabled = !host; $('#fillwho').textContent = host ? '' : `${name} decides`;
   for (const [box, can, v] of [['#aids', !net.joined && empty, empty ? aids.mine : aids.now], ['#aids2', host, aids.next]]) {
     $(`${box} b`).textContent = can ? 'You are the host' : `${name} is the host`;
@@ -137,20 +139,31 @@ for (const i of document.querySelectorAll('.aids input')) i.onchange = () => {
 };
 function setAids(a) { Object.assign(aids, a); showAids(); }
 
-// the map picked in the pause screen
-const wish = { map: 'drain' };
-function showWish() {
-  for (const b of $('#maps').children) b.setAttribute('aria-pressed', b.dataset.k === wish.map);
-  $('#about').textContent = MAPS[wish.map].text;
+// ---- between matches: pick a map, then ready ----
+const lobbyView = () => ({ ...game.lobby, results: game.results, options: game.options, me: net.id, host: aids.host, who: (id) => players.get(id) });
+function showLobby() { if (net.joined) hud.lobby(game.phase === 'lobby' ? lobbyView() : null); showPeople(); }
+/** The pause menu's list of who is here, with Kick buttons for the host. */
+function showPeople() {
+  if (!net.joined) return;
+  const list = [...players.values()].filter((p) => !p.bot).map((p) => game.lobby.list.find((x) => x.id === p.id) ?? { id: p.id, pick: -1, ready: false });
+  $('#who').replaceChildren(hud.people(list, lobbyView(), game.phase === 'lobby'));
 }
+function setReady(on) { if (game.phase === 'lobby') { send({ t: 'ready', on }); sfx.pick(); } }
+hud.onReady = setReady;
+hud.onKick = (id) => send({ t: 'kick', id });
+// a stable id for this browser, so somebody the host kicked cannot simply walk back in
+const cid = store('cid', null) || (() => { const c = Math.random().toString(36).slice(2) + Date.now().toString(36); save('cid', c); return c; })();
 
 // ================================================================ network
 let room = (new URLSearchParams(location.search).get('room') || '').slice(0, 20);
+// your seat in this room, kept by this tab: reload the page and you walk back into it (still the host, same score)
+const seat = { get: () => { try { return sessionStorage.getItem('chonk.seat.' + room); } catch { return null; } }, set: (k) => { try { k ? sessionStorage.setItem('chonk.seat.' + room, k) : sessionStorage.removeItem('chonk.seat.' + room); } catch { /* private mode */ } } };
+net.key = seat.get();
 
 /** Open a line to the server. Some hosts hang up every few minutes, so with `swap` we dial a second
  *  line while the first still works, and change over without the player noticing. */
 function connect(swap = false) {
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws?room=${encodeURIComponent(room)}`);
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws?room=${encodeURIComponent(room)}&hop=${net.hops || 0}`);
   ws.binaryType = 'arraybuffer';
   if (swap) net.next = ws; else net.ws = ws;
   let hello = false, live = false;
@@ -162,23 +175,23 @@ function connect(swap = false) {
         hello = true;
         if (m.ttl && !swap) setTimeout(() => { if (net.ws === ws && net.joined) connect(true); }, (m.ttl - 60) * 1000);
         if (swap || net.again) {
-          // the game lives in one copy of the server: knock again if we reached a different one
-          if (m.inst !== net.inst && (swap || net.strays++ < 5)) return ws.close();
           joinNow(ws);
           return;
         }
-      } else if (swap) { net.ws = ws; net.next = null; swap = false; setTimeout(() => { if (net.ws === ws && net.joined) connect(true); }, (m.ttl - 60) * 1000); }
+      } else if (swap) { net.ws = ws; net.next = null; swap = false; if (m.ttl) setTimeout(() => { if (net.ws === ws && net.joined) connect(true); }, (m.ttl - 60) * 1000); }
       live = true;
       onEvent(m);
       ready();
       return;
     }
     if (m.t === 'full') { onEvent(m); return; }
-    if (m.t === 'elsewhere') { ws.elsewhere = true; return; } // the room is in another copy of the server: dial again
+    if (m.t === 'elsewhere') { ws.elsewhere = true; return; }
+    if (m.t === 'kicked') { ws.kicked = true; kicked(); return; } // the room is in another copy of the server: dial again
     if (!live || net.ws !== ws) return;
     if (Array.isArray(m)) m.forEach(onEvent); else onEvent(m);
   };
   ws.onclose = () => {
+    if (ws.kicked) return;
     if (ws.elsewhere) { redial(ws, swap); return; }
     if (net.next === ws) { net.next = null; if (net.ws.readyState > 1) lost(); else setTimeout(() => { if (net.joined && !net.next && net.ws.readyState === 1) connect(true); }, 2500); return; }
     if (net.ws === ws && !net.next) lost();
@@ -194,7 +207,7 @@ function redial(ws, swap) {
   if (net.joined) { lost(); return; } // moved to another copy mid-game: the usual "hang on"
   setTimeout(connect, wait);
 }
-function ready() { net.hops = 0; $('#play').disabled = false; $('#play').textContent = 'Play'; $('#status').textContent = ''; }
+function ready() { net.hops = 0; $('#play').disabled = false; $('#play').textContent = 'Play'; $('#status').textContent = net.note || ''; }
 /** No line at all. Keep the picture on screen for a while: usually we are back in a second. */
 function lost() {
   if (net.joined) {
@@ -206,13 +219,22 @@ function lost() {
   if (document.hidden) net.asleep = true; // nobody is looking; dial when they are
   else setTimeout(connect, net.joined ? 700 : 1500);
 }
+/** The host removed us. Back to the menu, and into the public room instead. */
+function kicked() {
+  const was = net.joined;
+  net.next?.close();
+  if (was) toMenu();
+  seat.set(null); room = ''; history.replaceState(null, '', '/'); net.key = null; net.again = false;
+  net.note = 'The host removed you from that room.'; $('#status').textContent = net.note;
+  setTimeout(() => connect(), 500);
+}
 function toMenu() {
   net.joined = false; net.id = 0; net.offset = null; net.lostAt = 0;
   for (const id of [...players.keys()]) drop(id);
   document.body.classList.add('menu');
   document.exitPointerLock?.();
   $('#pause').hidden = true;
-  hud.results(null); hud.dead(null);
+  hud.lobby(null); hud.dead(null);
   $('#status').textContent = 'Lost the server. Trying again.';
 }
 const send = (m) => { if (net.ws.readyState === 1) net.ws.send(JSON.stringify(m)); };
@@ -249,7 +271,6 @@ function setGame(e) {
   setWorld(e.map);
   e.players.forEach(meta);
   $('#now img').src = mapPic(e.map); $('#now b').textContent = MAPS[e.map].name; $('#now span').textContent = 'Most pops wins';
-  wish.map = e.map; showWish();
   setAids(e.aids);
 }
 function intro() { hud.intro(MAPS[game.map].name, `Most pops in 4 minutes wins.${aids.now.shoot ? ' Phones shoot by themselves.' : ''}`); }
@@ -260,12 +281,12 @@ function onEvent(e) {
     case 'init': {
       const same = net.joined && e.id === net.id && e.inst === net.inst, smooth = same && !net.lostAt;
       if (!same) for (const id of [...players.keys()]) drop(id);
-      if (e.id) { net.id = e.id; net.joined = true; net.key = e.key; net.lostAt = 0; net.again = false; }
+      if (e.id) { net.id = e.id; net.joined = true; net.key = e.key; seat.set(e.key); net.lostAt = 0; net.again = false; }
       net.inst = e.inst;
       for (const id of [...players.keys()]) if (!e.players.some((p) => p.id === id)) drop(id);
       setGame(e);
       food.set(e.food);
-      Object.assign(game, { phase: e.phase, fill: e.fill, results: e.results });
+      Object.assign(game, { phase: e.phase, fill: e.fill, results: e.results, options: e.options, lobby: e.lobby });
       net.offset = e.now - T();
       syncFill();
       if (e.spawn && !smooth) {
@@ -276,23 +297,29 @@ function onEvent(e) {
         if (!me.alive) { me.deadP = e.spawn.p; me.deadAt = T(); me.killer = 0; }
         hud.dead(null);
         if (!same) enterGame();
-        if (e.phase === 'end') { hud.results(e.results); hud.tally(e.tally); } else if (!same) intro();
+        if (e.phase === 'lobby') showLobby(); else { hud.lobby(null); if (!same) intro(); }
       }
       break;
     }
     case 'full': net.again = false; $('#status').textContent = `Full: ${e.max} players are in. Invite friends starts a new room.`; $('#play').disabled = false; break;
-    case 'join': { const isNew = !players.has(e.id); meta(e); if (isNew && !e.bot) hud.say([players.get(e.id), ' rolled in'], false); showAids(); break; }
-    case 'leave': { const p = players.get(e.id); if (p && !p.bot) hud.say([p, ' rolled away'], false); drop(e.id); showAids(); break; }
+    case 'join': { const isNew = !players.has(e.id); meta(e); if (isNew && !e.bot) hud.say([players.get(e.id), ' rolled in'], false); showAids(); showLobby(); break; }
+    case 'leave': { const p = players.get(e.id); if (p && !p.bot) hud.say([p, ' rolled away'], false); drop(e.id); showAids(); showLobby(); break; }
     case 'round':
       game.phase = 'play'; game.results = null;
       setGame(e);
       if (net.joined) intro();
-      food.set(e.food); fx.clear(); hud.results(null); sfx.event();
+      food.set(e.food); fx.clear(); hud.lobby(null); sfx.event(); showAids();
+      if (net.joined && !touch.on && !locked()) $('#pause').hidden = false; // one click puts the mouse back in the game
       break;
-    case 'end': game.phase = 'end'; game.ends = e.ends; game.results = e.results; fx.clear(); if (net.joined) hud.results(e.results); hud.dead(null); sfx.end(); break;
+    case 'end':
+      Object.assign(game, { phase: 'lobby', results: e.results, options: e.options, lobby: e.lobby });
+      fx.clear(); hud.dead(null); $('#pause').hidden = true; input.fire = false; keys.clear();
+      document.exitPointerLock?.(); // buttons to press now
+      showLobby(); showAids(); if (net.joined) sfx.end();
+      break;
+    case 'lobby': game.lobby = e; showLobby(); break;
     case 'meta': meta(e); break;
     case 'score': { const p = players.get(e.id); if (p) p.score = p.kills = e.s; break; }
-    case 'tally': hud.tally(e.n); break;
     case 'aids': {
       const was = aids.host;
       setAids({ host: e.host, now: e.now, next: e.next });
@@ -389,7 +416,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') input.jump = true;
   if (e.code === 'KeyQ') setGun((me.wep + 1) % WEAPONS.length);
   const n = /^Digit(\d)$/.exec(e.code);
-  if (n) { if (game.phase === 'end') vote(+n[1] - 1); else setGun(+n[1] - 1); }
+  if (n) { if (game.phase === 'lobby') vote(+n[1] - 1); else setGun(+n[1] - 1); }
+  if (e.code === 'KeyR' && game.phase === 'lobby') { const mine = game.lobby.list.find((x) => x.id === net.id); if (mine) setReady(!mine.ready); } // no pick yet? the server says no; it reads messages in order, so 1 then R works
 });
 addEventListener('keyup', (e) => {
   if (KEYMAP[e.code]) keys.delete(KEYMAP[e.code]);
@@ -423,14 +451,14 @@ function turn(yaw, pitch) {
   me.body.f = rotAxis(me.body.f, me.body.up, yaw);
   me.pitch = clamp(me.pitch + pitch, -1.45, 1.45);
 }
-function vote(i) { if (i >= 0 && i < (game.results?.options.length ?? 0)) { send({ t: 'vote', i }); hud.voted(i); sfx.pick(); } }
+function vote(i) { if (game.phase === 'lobby' && game.options[i]) { send({ t: 'vote', i }); sfx.pick(); } }
 function grab() {
   if (touch.on) { $('#pause').hidden = true; immersive(); return; }
   const p = renderer.domElement.requestPointerLock?.(); p?.catch?.(() => {});
 }
 document.addEventListener('pointerlockchange', () => {
   if (!net.joined || touch.on) return;
-  $('#pause').hidden = locked();
+  if (game.phase !== 'lobby' || locked()) $('#pause').hidden = locked(); // the lobby has its own buttons
   if (!locked()) { keys.clear(); input.fire = false; }
 });
 
@@ -797,13 +825,14 @@ function tips(t) {
 // ================================================================ menu
 function enterGame() {
   document.body.classList.remove('menu');
+  net.note = '';
   me.hurt = 0;
   setGun(me.wep, true);
   if (!locked()) $('#pause').hidden = false;
 }
 // phones start in the middle and step down by themselves if they struggle
 const startQuality = () => (opts.gfx === 'auto' ? (touch.on ? 1 : 2) : +opts.gfx);
-const joinNow = (ws = net.ws) => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', name: look.name, color: look.color, hat: look.hat, key: net.key, aids: net.again ? aids.now : aids.mine })); };
+const joinNow = (ws = net.ws) => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'join', name: look.name, color: look.color, hat: look.hat, key: net.key, cid, aids: net.again ? aids.now : aids.mine })); };
 function choices(box, list, key, make) {
   const bs = list.map((v) => {
     const b = make(v);
@@ -843,14 +872,7 @@ $('#size').value = opts.size; $('#size').oninput = (e) => { opts.size = +e.targe
 setSize();
 $('#fill').oninput = (e) => { $('#filln').textContent = e.target.value; };
 $('#fill').onchange = (e) => send({ t: 'fill', n: +e.target.value });
-// where to play next: pictures, not words
-for (const k in MAPS) {
-  const b = tile(mapPic(k), MAPS[k].name);
-  b.dataset.k = k;
-  b.onclick = () => { wish.map = k; showWish(); };
-  $('#maps').append(b);
-}
-$('#start').onclick = () => { send({ t: 'map', map: wish.map }); initAudio(); grab(); };
+$('#endmatch').onclick = () => send({ t: 'end' });
 hud.onVote = vote;
 function syncFill() { $('#fill').value = game.fill; $('#filln').textContent = game.fill; }
 // ---- inviting people ----

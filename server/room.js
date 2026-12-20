@@ -11,7 +11,7 @@ import { makeBrain, driveBot, BOT_NAMES } from './bots.js';
 
 export const MAX_PLAYERS = 20;
 export const MAP_IDS = ['drain', 'breakfast', 'crumbs'];
-const ROUND = 240, RESULTS = 15, SAFE = 2.5, RESPAWN = 3, FOOD = 36, SNACK = 5;
+const ROUND = 240, SAFE = 2.5, RESPAWN = 3, FOOD = 36, SNACK = 5;
 const DT = 1 / 60;
 const rand = Math.random;
 const pick = (a) => a[Math.floor(rand() * a.length)];
@@ -39,9 +39,9 @@ export class Room {
     this.host = 0; // whoever has been here longest decides how much phones are helped
     this.aids = { shoot: false, aim: true };
     this.nextAids = this.aids; // changes wait for the next game, so nobody can flip them mid-fight
-    this.votes = new Map();
-    this.changeAt = 0;
-    this.startRound();
+    this.banned = new Set(); // people the host kicked out, by the id their browser keeps
+    this.options = MAP_IDS.map((map) => ({ map }));
+    this.openLobby(null); // nobody plays until everybody is ready
   }
 
   get humans() { return [...this.players.values()].filter((p) => !p.bot); }
@@ -55,7 +55,7 @@ export class Room {
   makePlayer(info, ws) {
     useWorld(this.map);
     const p = {
-      id: this.freeId(), ws, bot: !ws, name: info.name, color: info.color, hat: info.hat,
+      id: this.freeId(), ws, bot: info.bot ?? !ws, name: info.name, pick: -1, ready: false, key: null, cid: '', color: info.color, hat: info.hat,
       mass: START_MASS, r: 1, p: [0, 200, 0], v: [0, 0, 0], look: [1, 0, 0], flags: 0,
       alive: false, safe: false, safeUntil: 0, respawnAt: 0, epoch: 0, ping: 0, hist: [], lastFire: -9, wep: 0, reload: 0,
       stats: freshStats(), lastHurt: null, lavaAt: 0,
@@ -77,20 +77,49 @@ export class Room {
     if (first && m.aids) this.aids = this.nextAids = readAids(m.aids);
     const name = String(m.name ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 14) || 'Nameless Blob';
     const p = this.makePlayer({ name, color: COLORS.includes(m.color) ? m.color : pick(COLORS), hat: HATS.includes(m.hat) ? m.hat : 'none' }, ws);
+    p.cid = String(m.cid ?? '').slice(0, 40);
     if (first) { this.host = p.id; this.emitAids(); }
     this.balanceBots();
+    this.emitLobby();
     return p;
   }
   emitAids() { this.emit('aids', { host: this.host, now: this.aids, next: this.nextAids }); }
 
   /** Their connection went away. Keep their place for a little while. */
+  /** Everything needed to carry on this room in another copy of the server, should it have to move. */
+  save() {
+    return {
+      v: 1, map: this.map, phase: this.phase, left: Math.max(0, this.endsAt - this.time), results: this.results, fill: this.fill,
+      aids: this.aids, nextAids: this.nextAids, banned: [...this.banned], host: this.players.get(this.host)?.key ?? null,
+      people: this.humans.filter((p) => p.key).map((p) => ({ key: p.key, cid: p.cid, name: p.name, color: p.color, hat: p.hat, stats: p.stats, pick: p.pick, ready: p.ready })),
+    };
+  }
+  /** The other half of save(): everybody gets a saved seat and walks back into it when their browser redials. */
+  static restore(name, s, opts = {}) {
+    if (!s || s.v !== 1 || !MAP_IDS.includes(s.map)) return null;
+    const r = new Room(name, { ...opts, fill: Number.isInteger(s.fill) ? s.fill : opts.fill, map: s.map });
+    r.aids = readAids(s.aids); r.nextAids = readAids(s.nextAids);
+    for (const c of Array.isArray(s.banned) ? s.banned.slice(0, 200) : []) r.banned.add(String(c));
+    if (s.phase === 'play') { r.startRound(); r.endsAt = r.time + Math.min(r.round, +s.left || 0); } else r.results = s.results ?? null;
+    for (const q of Array.isArray(s.people) ? s.people.slice(0, MAX_PLAYERS) : []) {
+      if (typeof q.key !== 'string') continue;
+      const p = r.makePlayer({ name: String(q.name).slice(0, 14), color: COLORS.includes(q.color) ? q.color : pick(COLORS), hat: HATS.includes(q.hat) ? q.hat : 'none', bot: false }, null);
+      Object.assign(p, { key: q.key, cid: String(q.cid ?? '').slice(0, 40), backBy: r.time + 25, pick: Number.isInteger(q.pick) ? q.pick : -1, ready: q.ready === true });
+      if (q.stats && typeof q.stats === 'object') for (const k in p.stats) if (Number.isFinite(q.stats[k])) p.stats[k] = q.stats[k];
+      if (q.key === s.host) r.host = p.id;
+    }
+    if (!r.players.get(r.host)) r.host = r.humans[0]?.id ?? 0;
+    r.balanceBots();
+    return r;
+  }
+
   /** Another copy of the server has this room: send everyone there (they dial again and land in it). */
   evict() {
     for (const ws of [...this.humans.map((p) => p.ws), ...this.watchers]) if (ws && ws.readyState === 1) { ws.send(JSON.stringify({ t: 'elsewhere' })); ws.close(4001, 'elsewhere'); }
     for (const p of [...this.humans]) this.remove(p);
     this.watchers.clear();
   }
-  away(p) { p.ws = null; p.backBy = this.time + 20; p.flags = 0; p.v = [0, 0, 0]; }
+  away(p) { p.ws = null; p.backBy = this.time + 20; p.flags = 0; p.v = [0, 0, 0]; this.emitLobby(); }
   /** Same player, new connection. */
   resume(ws, key) {
     const p = key && this.humans.find((q) => q.key === key);
@@ -98,6 +127,7 @@ export class Room {
     const old = p.ws;
     p.ws = ws; p.backBy = 0; p.safeUntil = Math.max(p.safeUntil, this.time + 1);
     if (old) old.close(1000, 'Moved');
+    this.emitLobby();
     return p;
   }
 
@@ -115,15 +145,23 @@ export class Room {
   }
   remove(p) {
     this.players.delete(p.id);
-    this.votes.delete(p.id);
     this.emit('leave', { id: p.id });
     if (p.id === this.host) { this.host = this.humans[0]?.id ?? 0; this.emitAids(); }
+    this.emitLobby();
+  }
+  /** The host showed them the door. They cannot come straight back in. */
+  kick(p) {
+    if (p.cid) this.banned.add(p.cid);
+    if (p.ws && p.ws.readyState === 1) { p.ws.send(JSON.stringify({ t: 'kicked' })); p.ws.close(4003, 'kicked'); }
+    p.ws = null;
+    this.remove(p);
+    this.balanceBots();
   }
 
   snapshotFor(p) {
     return {
       t: 'init', id: p ? p.id : 0, now: this.time, phase: this.phase, ends: this.endsAt, fill: this.fill,
-      aids: { host: this.host, now: this.aids, next: this.nextAids }, results: this.results, tally: this.tally(),
+      aids: { host: this.host, now: this.aids, next: this.nextAids }, results: this.results, options: this.options, lobby: this.lobby(),
       players: [...this.players.values()].map((q) => this.meta(q)),
       food: [...this.food.values()].map((f) => [f.id, ...r2(f.p), f.m]),
       map: this.map, spawn: p ? { p: r2(p.p), v: p.v, e: p.epoch, alive: p.alive } : null,
@@ -138,7 +176,7 @@ export class Room {
     this.aids = this.nextAids;
     this.phase = 'play';
     this.endsAt = this.time + this.round;
-    this.votes.clear();
+    this.startAt = 0;
     this.results = null;
     this.bullets = [];
     this.food.clear();
@@ -151,9 +189,37 @@ export class Room {
     for (const p of this.players.values()) this.spawn(p);
   }
 
+  /** Between matches: everybody picks a map and says they are ready. No clock: it waits for people. */
+  openLobby(results) {
+    useWorld(this.map);
+    this.phase = 'lobby';
+    this.endsAt = this.time;
+    this.startAt = 0;
+    this.bullets = [];
+    this.results = results;
+    for (const p of this.players.values()) { p.pick = -1; p.ready = false; }
+    if (!this.food.size) for (let i = 0; i < FOOD; i++) this.dropFood(true);
+    this.emit('end', { results, options: this.options, lobby: this.lobby() });
+  }
+  lobby() { return { list: this.humans.map((p) => ({ id: p.id, pick: p.pick, ready: p.ready })), startAt: this.startAt }; }
+  /** Everyone still connected is ready: start in a moment (and stop if anyone changes their mind). */
+  emitLobby() {
+    if (this.phase !== 'lobby') return;
+    const here = this.humans.filter((p) => p.ws), go = here.length > 0 && here.every((p) => p.ready);
+    if (go && !this.startAt) this.startAt = this.time + 2;
+    if (!go) this.startAt = 0;
+    this.emit('lobby', this.lobby());
+  }
+  /** The most picked map. A tie goes to the host's pick, if it is one of them. */
+  chosenMap() {
+    const n = this.options.map(() => 0);
+    for (const p of this.humans) if (p.pick >= 0) n[p.pick]++;
+    const top = Math.max(...n), tied = this.options.map((_, i) => i).filter((i) => n[i] === top);
+    const hp = this.players.get(this.host)?.pick;
+    return this.options[tied.includes(hp) ? hp : tied[0]].map;
+  }
+
   endRound() {
-    this.phase = 'end';
-    this.endsAt = this.time + RESULTS;
     this.bullets = [];
     const all = [...this.players.values()];
     const board = all.map((p) => ({ id: p.id, name: p.name, color: p.color, bot: p.bot, score: p.stats.kills, stolen: Math.round(p.stats.stolen), deaths: p.stats.deaths }))
@@ -172,11 +238,8 @@ export class Room {
       const top = all.slice().sort((a, b) => b.stats[k] - a.stats[k])[0];
       if (top && top.stats[k] >= min) awards.push({ title: t, name: top.name, color: top.color, text: text(top.stats[k]) });
     }
-    this.options = MAP_IDS.map((map) => ({ map }));
-    this.results = { title, board, awards, options: this.options };
-    this.emit('end', { ends: this.endsAt, results: this.results });
+    this.openLobby({ title, board, awards });
   }
-  tally() { const n = [0, 0, 0]; for (const i of this.votes.values()) n[i]++; return n; }
 
   // ------------------------------------------------------------ spawning & food
   spawn(p) {
@@ -337,17 +400,23 @@ export class Room {
     useWorld(this.map);
     switch (m.t) {
       case 'vote':
-        if (this.phase !== 'end' || !this.options[m.i]) return;
-        this.votes.set(p.id, m.i);
-        this.emit('tally', { n: this.tally() });
-        if (this.votes.size >= this.humans.length) this.endsAt = Math.min(this.endsAt, this.time + 3); // everyone has voted
+        if (this.phase !== 'lobby' || !Number.isInteger(m.i) || !this.options[m.i]) return;
+        p.pick = m.i;
+        this.emitLobby();
         break;
-      case 'map':
-        if (!MAP_IDS.includes(m.map) || this.time < this.changeAt) return;
-        this.changeAt = this.time + 4;
-        this.emit('chose', { id: p.id, map: m.map });
-        this.setMap(m.map);
+      case 'ready': // only once you have picked a map, and you can take it back
+        if (this.phase !== 'lobby' || (m.on === true && p.pick < 0)) return;
+        p.ready = m.on === true;
+        this.emitLobby();
         break;
+      case 'end': // the host can stop a match early and send everyone to pick the next one
+        if (p.id === this.host && this.phase === 'play') this.endRound();
+        break;
+      case 'kick': {
+        const v = this.players.get(m.id);
+        if (p.id === this.host && v && !v.bot && v !== p) { console.log(`[${this.name}] ${v.name} was kicked`); this.kick(v); }
+        break;
+      }
       case 'f':
         if (!finite3(m.o) || !finite3(m.d) || len(m.d) < 0.5 || dist(m.o, p.p) > 8 + p.r * 3) return;
         this.shoot(p, m);
@@ -383,11 +452,8 @@ export class Room {
     useWorld(this.map);
     this.time += DT;
     const t = this.time;
-    if (this.phase === 'end') {
-      if (t > this.endsAt) {
-        const n = this.tally(), top = Math.max(...n);
-        this.setMap(pick(this.options.filter((_, i) => n[i] === top)).map);
-      }
+    if (this.phase === 'lobby') {
+      if (this.startAt && t > this.startAt) return this.setMap(this.chosenMap());
     } else {
       if (t > this.endsAt) return this.endRound();
       if (this.food.size < FOOD && rand() < 0.012) this.dropFood(); // a trickle, so the weight is won from people

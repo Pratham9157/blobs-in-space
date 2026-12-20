@@ -7,7 +7,7 @@ const [n = 8, map = 'all', rounds = 1] = process.argv.slice(2);
 let bad = 0;
 for (const ma of map === 'all' ? MAP_IDS : [map]) for (let k = 0; k < rounds; k++) {
   const r = new Room('t', { fill: Number(n), map: ma }), why = {}, gun = WEAPONS.map(() => ({ shots: 0, pops: 0 })), t0 = performance.now();
-  r.humans.length; r.balanceBots();
+  r.balanceBots(); r.setMap(ma); // rooms wait in the lobby for people; bots need no asking
   let lost = 0, stuck = 0, samples = 0, apart = 0, worst = 0;
   const was = new Map(), still = new Map();
   for (let i = 0; r.phase === 'play'; i++) {
