@@ -352,7 +352,7 @@ export class Room {
         this.emitAids();
         break;
       case 'fill':
-        if (Number.isInteger(m.n)) {
+        if (p.id === this.host && Number.isInteger(m.n)) { // bots are the host's call, like the phone aids
           this.fill = clamp(m.n, 0, MAX_PLAYERS);
           this.balanceBots();
           this.emit('fill', { n: this.fill });

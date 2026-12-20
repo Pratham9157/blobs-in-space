@@ -20,7 +20,7 @@ A multiplayer shooter for 1 to 20 blobs, in the browser, on phones and computers
 
 ## Play with friends
 
-Press **Invite friends** in the menu. It makes a private room and a link to send. With nobody else online, bots fill the match.
+Press **Invite friends** in the menu. It makes a private room and a link to send. A private room has only you and your friends: no bots, unless the host adds some in Settings. Without a link you land in the public room, where bots make sure there is always someone to shoot.
 
 On a phone, hold it sideways. On an iPhone, use Share, then Add to Home Screen, to lose the browser bars.
 
@@ -45,7 +45,7 @@ After each round everyone votes on the next map. To pick one yourself, open the 
 
 Launch pads throw you to the next planet.
 
-**The host decides how much phones are helped.** The first person in a room is the host and can allow auto-shoot (off at first) and aim help (on at first). Changes wait for the next game. If the host leaves, the next person takes over.
+**The host decides about bots and how much phones are helped.** The first person in a room is the host and can allow auto-shoot (off at first) and aim help (on at first). Changes wait for the next game. If the host leaves, the next person takes over.
 
 Turning while walking, button size and look speed can all be changed in the pause menu.
 

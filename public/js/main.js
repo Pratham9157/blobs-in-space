@@ -123,6 +123,7 @@ function showAids() {
   const host = net.joined && aids.host === net.id, empty = ![...players.values()].some((p) => !p.bot);
   const name = players.get(aids.host)?.name ?? 'the host', late = aids.next.shoot !== aids.now.shoot || aids.next.aim !== aids.now.aim;
   $('#autorow').hidden = !aids.now.shoot;
+  $('#fill').disabled = !host; $('#fillwho').textContent = host ? '' : `${name} decides`;
   for (const [box, can, v] of [['#aids', !net.joined && empty, empty ? aids.mine : aids.now], ['#aids2', host, aids.next]]) {
     $(`${box} b`).textContent = can ? 'You are the host' : `${name} is the host`;
     $(`${box} small`).textContent = net.joined && late ? 'From the next game' : '';
@@ -735,7 +736,8 @@ function frame() {
 
   // ---- hud ----
   const left = game.ends - serverNow(), sec = hud.clock(left, game.phase);
-  hud.status(game.phase === 'play' ? (left < 30 ? 'Last seconds' : 'Most pops wins') : '', game.phase === 'play' && left < 30);
+  const alone = net.joined && players.size === 1;
+  hud.status(game.phase !== 'play' ? '' : alone ? (aids.host === net.id ? 'Waiting for friends. Bots are in Settings' : 'Waiting for friends') : left < 30 ? 'Last seconds' : 'Most pops wins', game.phase === 'play' && left < 30 && !alone);
   if (sec !== lastSec) { if (net.joined && game.phase === 'play' && sec <= 10 && sec > 0) sfx.tick(); lastSec = sec; }
   if (t > boardAt) {
     boardAt = t + 0.2;

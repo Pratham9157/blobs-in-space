@@ -13,7 +13,8 @@ const getRoom = (raw) => {
   const name = String(raw || 'main').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20) || 'main';
   if (!rooms.has(name)) {
     if (rooms.size >= 12) return null;
-    rooms.set(name, new Room(name, { round: Number(process.env.ROUND) || undefined }));
+    // the public room keeps bots so nobody plays alone; a room made for friends starts with only people
+    rooms.set(name, new Room(name, { round: Number(process.env.ROUND) || undefined, fill: name === 'main' ? undefined : 0 }));
   }
   return rooms.get(name);
 };
