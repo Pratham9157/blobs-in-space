@@ -29,6 +29,7 @@
   <div id="pad">
     <button data-act="fire" aria-label="Shoot"><img alt=""><u></u></button>
     <button data-act="jump">Jump</button>
+    <button data-act="fart" aria-label="Fart jetpack"><span>💨</span><u></u></button>
     <button data-act="gun0" class="gun" aria-label="Glob"><img alt=""></button>
     <button data-act="gun1" class="gun" aria-label="Sneeze"><img alt=""></button>
     <button data-act="gun2" class="gun" aria-label="Long Goodbye"><img alt=""></button>
@@ -43,6 +44,7 @@
   <ol id="board"></ol>
   <div id="feed"></div>
   <div id="scale"><b id="kg">100</b><small>kg</small></div>
+  <div id="jet"><span>💨</span><b>Shift</b><i><i></i></i></div>
 
   <div id="arms"><p><b id="wname"></b> <span id="wblurb"></span></p><div id="slots"></div></div>
   <div id="tip"></div>
@@ -86,6 +88,7 @@
       <div id="opts">
         <label class="t"><span>Look speed <output id="sensTn"></output></span><input id="sensT" type="range" min="0.2" max="2.5" step="0.05"></label>
         <label class="m"><span>Look speed <output id="sensMn"></output></span><input id="sensM" type="range" min="0.1" max="3" step="0.05"></label>
+        <label class="t"><span>Aim speed on the shoot button <output id="fireAimn"></output></span><input id="fireAim" type="range" min="0.8" max="3" step="0.05"></label>
         <label class="row t"><input id="flick" type="checkbox"> Fast swipes turn further</label>
         <label class="row t"><input id="steer" type="checkbox"> Turn the view by itself while walking</label>
         <label class="t">Button size <input id="size" type="range" min="0.8" max="1.35" step="0.05"></label>
@@ -107,8 +110,10 @@
         <dt class="t">Big button</dt><dd class="t">Shoot. Hold and drag to aim</dd>
         <dt class="t">Jump</dt><dd class="t">Again in the air for a second jump</dd>
         <dt class="t">Small guns</dt><dd class="t">Switch gun</dd>
+        <dt class="t">💨</dt><dd class="t">Fart jetpack: a push the way you look. It recharges</dd>
         <dt>W A S D, mouse</dt><dd>Move, look, click to shoot</dd>
         <dt>Space</dt><dd>Jump. Again in the air for a second jump</dd>
+        <dt>Shift or right click</dt><dd>Fart jetpack: a push the way you look</dd>
         <dt>1 2 3, Q or wheel</dt><dd>Switch gun</dd>
         <dt>Tab</dt><dd>Everyone's score</dd>
       </dl>

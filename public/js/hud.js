@@ -48,6 +48,15 @@ export class Hud {
     clearTimeout(this.nameOff); this.nameOff = setTimeout(() => t.classList.remove('on'), 3000);
   }
 
+  /** The fart jetpack's charge: 1 full. A gauge on computers, a fill on the phone's button. */
+  jet(f) {
+    const v = Math.round(f * 40) / 40;
+    if (v === this.jf) return;
+    this.jf = v;
+    const g = $('#jet'), b = $('#pad [data-act=fart]');
+    g.style.setProperty('--f', v); g.classList.toggle('ready', v >= 1);
+    b.lastChild.style.transform = `scaleY(${1 - v})`; b.classList.toggle('ready', v >= 1);
+  }
   /** f: 1 just fired, 0 ready. Shown as a ring round the crosshair and a fill on the shoot button. */
   cooldown(f) {
     const v = Math.round(f * 40) / 40;

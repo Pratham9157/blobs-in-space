@@ -7,6 +7,20 @@ import { WEAPONS } from './weapons.js';
 
 export const GRAV = 34;
 
+/** The fart jetpack: a shove the way you are looking, to close a gap (or get out of one).
+ *  It recharges in 6 seconds for a normal blob, up to 10 for a huge one, and big blobs get a smaller shove. */
+export const FART = { speed: 21, lift: 6 };
+export const fartWait = (mass) => clamp(6 + (mass - 100) / 75, 6, 10);
+export function fartPush(s, d) {
+  const k = 1 / Math.pow(Math.max(s.r, 0.6), 0.3);
+  let v = mul(norm(d), FART.speed * k);
+  const vn = dot(v, s.up);
+  if (vn < FART.lift) v = mad(v, s.up, FART.lift - vn); // always a little up, or the ground's grip would eat it
+  s.v = add(mul(s.v, 0.35), v);
+  s.grounded = false; s.air = Math.max(s.air, 0.2); // the air jump is still there afterwards
+  s.ev.push('fart');
+}
+
 /** Mass is everything. On Opposite Day the small are huge. */
 export function radiusOf(mass, opposite) {
   const r = Math.pow(Math.max(mass, 20) / 100, 0.42);
@@ -76,7 +90,7 @@ export function stepPlayer(s, inp, dt, env = {}) {
   if (inp.jump && (s.jumps > 1 ? s.air < 0.14 : false)) {
     s.v = mad(s.v, n, 15 * Math.pow(s.r, 0.2) - Math.min(0, dot(s.v, n)));
     s.jumps = 1; s.grounded = false; s.air = 1; s.ev.push('jump');
-  } else if (inp.jump && s.jumps > 0) {
+  } else if (inp.jump && s.jumps > 0 && s.launch <= 0) { // not while a pad is carrying you: it would knock you off course, into space
     const up = dot(s.v, n);
     s.v = mad(s.v, n, Math.max(0, 14 - Math.max(0, up) * 0.4) - Math.min(0, up));
     s.v = mad(s.v, wish, 5);

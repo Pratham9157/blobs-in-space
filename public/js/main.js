@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { add, sub, mul, mad, dot, cross, len, dist, norm, clamp, smooth, reject, lerp3, rotAxis } from '/shared/vec.js';
 import { MAPS, MAP, PLANETS, PADS, useWorld, nearest, upAt, raycast } from '/shared/world.js';
-import { newBody, stepPlayer, stepBullet, expandShot, solveAim, muzzle, radiusOf } from '/shared/physics.js';
+import { newBody, stepPlayer, stepBullet, expandShot, solveAim, muzzle, radiusOf, fartPush, fartWait } from '/shared/physics.js';
 import { WEAPONS, SWITCH, SPAWN_SAFE, HATS, COLORS } from '/shared/weapons.js';
 import { F, packState, unpackSnap } from '/shared/proto.js';
 import { buildWorld, FoodField } from './scenery.js';
@@ -89,12 +89,12 @@ const net = { ws: null, next: null, offset: null, id: 0, joined: false, inst: nu
 const game = { phase: 'lobby', ends: 0, results: null, options: [], lobby: { list: [], startAt: 0 }, fill: 6, map: 'meadow' };
 const players = new Map();
 const me = {
-  alive: false, body: null, pitch: -0.12, epoch: 0, wep: 0, readyAt: 0, wait: 1, seq: 0, mass: 100, sentAt: 0, killer: 0, deadAt: 0,
+  alive: false, body: null, pitch: -0.12, epoch: 0, wep: 0, readyAt: 0, wait: 1, fartAt: 0, fartWait: 6, seq: 0, mass: 100, sentAt: 0, killer: 0, deadAt: 0,
   shake: 0, fov: 78, camD: 6, camP: null, camUp: [0, 1, 0],
 };
 const keys = new Set();
 const input = { fire: false, jump: false };
-const opts = { sensT: store('sensT', 1), sensM: store('sensM', 1), vol: store('vol', 0.6), gfx: store('gfx', 'auto'), steer: store('steer', true), size: store('size', 1), alpha: store('alpha', 0.8), shake: store('shake', false), flick: store('flick', false) };
+const opts = { sensT: store('sensT', 1), sensM: store('sensM', 1), vol: store('vol', 0.6), gfx: store('gfx', 'auto'), steer: store('steer', true), size: store('size', 1), alpha: store('alpha', 0.8), shake: store('shake', false), flick: store('flick', false), fireAim: store('fireAim', 1.6) };
 const T = () => performance.now() / 1000;
 const serverNow = () => T() + (net.offset ?? 0);
 
@@ -356,6 +356,11 @@ function onEvent(e) {
       break;
     }
     case 'imp': if (me.body && me.alive) shove(e.v); break;
+    case 'fart': { // somebody else's; our own was heard the moment we did it
+      const p = players.get(e.id);
+      if (p && !mine && p.alive) { farted(p.p, p.look, p.r); p.avatar.bump(6); }
+      break;
+    }
     case 'food': food.add(e.f); break;
     case 'eat': {
       const f = food.remove(e.id), p = players.get(e.by);
@@ -415,6 +420,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (KEYMAP[e.code]) keys.add(KEYMAP[e.code]);
   if (e.code === 'Space') input.jump = true;
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') fart();
   if (e.code === 'KeyQ') setGun((me.wep + 1) % WEAPONS.length);
   const n = /^Digit(\d)$/.exec(e.code);
   if (n) { if (game.phase === 'lobby') vote(+n[1] - 1); else setGun(+n[1] - 1); }
@@ -431,6 +437,7 @@ renderer.domElement.addEventListener('mousedown', (e) => {
   if (touch.on) return;
   if (!locked()) { grab(); return; }
   if (e.button === 0) input.fire = input.click = true;
+  if (e.button === 2) fart();
 });
 addEventListener('mouseup', (e) => { if (e.button === 0) input.fire = false; });
 addEventListener('mousemove', (e) => {
@@ -448,6 +455,24 @@ function setGun(i, quiet) {
   me.wep = i;
   hud.weapon(i);
 }
+/** The fart jetpack: a shove the way you are looking. It recharges, slower for big blobs. */
+function fart() {
+  const b = me.body, now = T();
+  if (!b || !me.alive || game.phase !== 'play' || !locked() || now < me.fartAt || b.launch > 0) return; // not mid-flight from a pad: it would throw you off course
+  const d = lookDir();
+  fartPush(b, d);
+  b.ev.length = 0;
+  me.fartWait = fartWait(me.mass); me.fartAt = now + me.fartWait;
+  send({ t: 'fart' });
+  farted(b.p, d, b.r, true);
+  players.get(net.id)?.avatar.bump(6);
+  haptic(30);
+}
+/** The cloud and the noise, for anyone's fart. */
+function farted(p, d, r, mine) {
+  fx.puff(mad(p, d, -r * 1.1), 18, { color: 0xa8d860, dir: mul(d, -1), spread: 0.6, speed: 7, size: 0.34 * r, life: 0.9, grav: 0 });
+  sfx.fart(mine ? null : p, r);
+}
 function turn(yaw, pitch) {
   me.body.f = rotAxis(me.body.f, me.body.up, yaw);
   me.pitch = clamp(me.pitch + pitch, -1.45, 1.45);
@@ -464,11 +489,12 @@ document.addEventListener('pointerlockchange', () => {
 });
 
 const letGo = initTouch({
-  look: (dx, dy) => { const k = opts.sensT * (me.aimWho && aids.now.aim ? 0.75 : 1); if (me.body && net.joined) turn(-dx * 0.0058 * k, -dy * 0.0048 * k); },
+  look: (dx, dy, from) => { const k = opts.sensT * (from === 'fire' ? opts.fireAim : 1) * (me.aimWho && aids.now.aim ? 0.75 : 1); if (me.body && net.joined) turn(-dx * 0.0058 * k, -dy * 0.0048 * k); },
   press(a) {
     if (!net.joined) return;
     if (a === 'fire') input.fire = input.click = true;
     if (a === 'jump') input.jump = true;
+    if (a === 'fart') fart();
     if (a.startsWith('gun')) setGun(+a.slice(3));
   },
   release(a) {
@@ -597,8 +623,10 @@ function simulateMe(dt) {
     }
     b.ev.length = 0;
   }
-  if (!b.grounded) me.holdUntil = T() + 0.5; // and for a moment after landing, while "up" settles on the new ground
-  if (T() < me.holdUntil) {
+  // and after landing, until "up" has settled on the new ground (half a second at least, a second and a half at most)
+  if (!b.grounded) me.airAt = T();
+  const since = T() - (me.airAt ?? -9), settling = dot(b.up, upAt(PLANETS[b.pl], b.p)) < 0.9986;
+  if (since < 0.5 || (since < 1.5 && settling)) {
     const f = reject(held, b.up);
     if (len(f) > 0.15) { b.f = norm(f); me.pitch = clamp(Math.asin(clamp(dot(held, b.up), -1, 1)), -1.45, 1.45); }
   }
@@ -802,6 +830,7 @@ function frame() {
   if (net.joined) {
     hud.mass(me.alive ? me.mass : 0, dt);
     hud.cooldown(clamp((me.readyAt - t) / me.wait, 0, 1));
+    hud.jet(clamp(1 - (me.fartAt - t) / me.fartWait, 0, 1));
     tips(t);
     me.hurt = Math.max(0, (me.hurt || 0) - dt * 1.8);
     hud.warn(clamp(me.hurt * 0.8 + (me.alive && me.mass < 48 ? 0.25 + Math.sin(t * 7) * 0.12 : 0), 0, 1));
@@ -827,6 +856,7 @@ const TIPS = [
   [() => touch.on ? 'Three guns: tap a small one to switch' : 'Three guns: 1, 2, 3 or Q to switch', () => me.wep !== 0],
   [() => 'Aim level and the glob goes all the way round. It fades with distance', () => me.seq > 12],
   [() => touch.on ? 'Jump, then jump again in the air' : 'Space to jump. Again in the air for a second jump', () => me.body && !me.body.grounded && me.body.jumps === 0],
+  [() => touch.on ? 'Too far? Tap 💨 for a fart jetpack push' : 'Too far? Shift or right click: fart jetpack', () => me.fartAt > 0],
   [() => 'Hits steal weight. Bigger is easier to hit', () => me.seq > 30],
 ];
 function tips(t) {
@@ -881,7 +911,7 @@ $('#join').onsubmit = (e) => {
   joinNow();
 };
 $('#resume').onclick = () => { initAudio(); grab(); };
-for (const k of ['sensT', 'sensM']) {
+for (const k of ['sensT', 'sensM', 'fireAim']) {
   const show = () => { $(`#${k}n`).textContent = opts[k].toFixed(2) + '\u00d7'; };
   $('#' + k).value = opts[k]; show();
   $('#' + k).oninput = (e) => { opts[k] = +e.target.value; save(k, opts[k]); show(); };

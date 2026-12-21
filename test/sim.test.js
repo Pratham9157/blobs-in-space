@@ -1,7 +1,7 @@
 // Headless checks of the shared physics: npm test
 import { add, mul, mad, dot, len, dist, norm, reject, rng, anyPerp, cross } from '../shared/vec.js';
 import { MAPS, useWorld, PLANETS, PADS, PROPS, nearest, planetDist, surfacePoint, upAt, heightAt, raycast } from '../shared/world.js';
-import { newBody, stepPlayer, stepBullet, expandShot, solveAim } from '../shared/physics.js';
+import { newBody, stepPlayer, stepBullet, expandShot, solveAim, fartPush, fartWait, radiusOf } from '../shared/physics.js';
 import { WEAPONS, damage } from '../shared/weapons.js';
 
 let bad = 0;
@@ -85,6 +85,22 @@ for (const pad of PADS) {
 }
 
 }
+useWorld('drain');
+
+console.log('fart jetpack');
+for (const mass of [100, 400]) {
+  useWorld('meadow');
+  const pl = PLANETS[0], p = surfacePoint(pl, rng(5), 1.2), s = newBody(p, upAt(pl, p));
+  s.r = radiusOf(mass);
+  for (let i = 0; i < 60; i++) stepPlayer(s, idle, 1 / 60, env);
+  const a = s.p, was = s.grounded;
+  fartPush(s, s.f);
+  let air = 0;
+  for (let i = 0; i < 120; i++) { stepPlayer(s, idle, 1 / 60, env); if (!s.grounded) air = i / 60; }
+  const moved = dist(a, s.p);
+  ok(was && moved > (mass > 200 ? 6 : 8) && moved < 15 && air < 0.8, `${mass}kg: a fart carries you ${moved.toFixed(1)}m, ${air.toFixed(2)}s in the air`);
+}
+ok(fartWait(100) === 6 && fartWait(30) === 6 && fartWait(2000) === 10 && fartWait(250) > 7, `recharge 6s normally, up to 10s for the huge (250kg: ${fartWait(250).toFixed(1)}s)`);
 useWorld('drain');
 
 console.log('guns');

@@ -4,7 +4,7 @@
 // so you can learn how to beat them.
 import { add, sub, mul, mad, dot, cross, len, dist, norm, reject, clamp, anyPerp } from '../shared/vec.js';
 import { PADS, PLANETS, nearest, upAt, onLava, headTo, raycast, project } from '../shared/world.js';
-import { newBody, stepPlayer, solveAim, muzzle } from '../shared/physics.js';
+import { newBody, stepPlayer, solveAim, muzzle, fartPush, fartWait } from '../shared/physics.js';
 import { WEAPONS, SWITCH } from '../shared/weapons.js';
 import { F } from '../shared/proto.js';
 
@@ -18,7 +18,7 @@ const RANGE = 75; // further than this, a bot does not bother
 export function makeBrain(p) {
   return {
     s: newBody(p.p, upAt(nearest(p.p).pl, p.p)),
-    think: 0, target: null, seenAt: 0, goal: null, strafe: rand() < 0.5 ? 1 : -1, strafeAt: 0, fireAt: 0, jumpAt: 2,
+    think: 0, fartAt: 3 + rand() * 4, target: null, seenAt: 0, goal: null, strafe: rand() < 0.5 ? 1 : -1, strafeAt: 0, fireAt: 0, jumpAt: 2,
     goalUntil: 0, skip: new Set(), checkAt: 0, from: null, unstickUntil: 0, unstick: null, hop: null,
     // a spread of players, from clumsy to decent. Nobody is perfect
     react: 0.6 + rand() * 0.45, // seconds before the first shot at a new target
@@ -141,6 +141,16 @@ export function driveBot(room, p, dt) {
   if (s.grounded && onLava(pl, s.p, s.r)) inp.jump = true;
   if (toPad && s.grounded && dist(toPad.p, s.p) < 2.6 + p.r) inp.jump = true;
 
+  // the fart jetpack, same as everyone's: to close in on someone too far for its gun, or to get away when nearly popped
+  if (tg && s.grounded && t > b.fartAt && room.phase === 'play') {
+    const to = sub(tg.p, s.p), gap = len(to);
+    const chase = gap > b.range + 9 && gap < 40 && nearest(tg.p).pl === pl, flee = p.mass < 45 && gap < 14;
+    if (chase || flee) {
+      fartPush(s, flee ? mad(mul(to, -1 / gap), n, 0.3) : mad(mul(to, 1 / gap), n, 0.15));
+      b.fartAt = t + fartWait(p.mass) + 1 + rand() * 3;
+      room.emit('fart', { id: p.id });
+    }
+  }
   stepPlayer(s, inp, dt);
   s.ev.length = 0;
   p.p = s.p; p.v = s.v; p.look = look;

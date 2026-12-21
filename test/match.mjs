@@ -21,7 +21,7 @@ for (const ma of map === 'all' ? MAP_IDS : [map]) for (let k = 0; k < rounds; k+
     const alive = [...r.players.values()].filter((p) => p.alive);
     for (const p of alive) {
       const q = nearest(p.p);
-      if (!p.p.every(Number.isFinite) || q.d < -1.5 || q.d > 130) lost++;
+      if (!p.p.every(Number.isFinite) || q.d < -1.5 || q.d > 130) { lost++; if (process.env.WHY) console.log('   lost:', p.name, 'near', q.pl.name, 'height', q.d.toFixed(1), 'speed', Math.hypot(...p.v).toFixed(1), 'farted', (r.time - (p.brain.fartAt - 6)).toFixed(1) + 's ago?', 'pos', p.p.map(Math.round).join(',')); }
       // a bot that has not moved 2m in 5 seconds, while alive, is stuck
       const w = was.get(p.id); was.set(p.id, p.p);
       const s = w && dist(w, p.p) < 0.4 ? (still.get(p.id) || 0) + 1 : 0; still.set(p.id, s);

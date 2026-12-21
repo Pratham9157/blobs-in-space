@@ -4,7 +4,7 @@
 // Fall to 30kg and you pop, and whoever popped you gets a bonus. Heaviest when the clock runs out wins.
 import { mad, len, dist, norm, clamp, reject, finite3, mul, sub, dot } from '../shared/vec.js';
 import { MAPS, PLANETS, HOLE, useWorld, nearest, upAt, surfacePoint, onLava, project } from '../shared/world.js';
-import { radiusOf, expandShot, stepBullet } from '../shared/physics.js';
+import { radiusOf, expandShot, stepBullet, fartWait } from '../shared/physics.js';
 import { WEAPONS, KEEP, SPAWN_SAFE, damage, POP_MASS, START_MASS, HATS, COLORS } from '../shared/weapons.js';
 import { F, packSnap, unpackState } from '../shared/proto.js';
 import { makeBrain, driveBot, BOT_NAMES } from './bots.js';
@@ -400,6 +400,11 @@ export class Room {
   onMessage(p, m) {
     useWorld(this.map);
     switch (m.t) {
+      case 'fart': // the push itself happens where the player moves (their own device); everyone else gets to hear it
+        if (this.phase !== 'play' || !p.alive || this.time - (p.fartAt ?? -99) < fartWait(p.mass) * 0.8) return;
+        p.fartAt = this.time;
+        this.emit('fart', { id: p.id });
+        break;
       case 'vote':
         if (this.phase !== 'lobby' || !Number.isInteger(m.i) || !this.options[m.i]) return;
         p.pick = m.i;

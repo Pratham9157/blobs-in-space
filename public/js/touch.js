@@ -44,11 +44,12 @@ export function placeButtons() {
     b.style.translate = o ? `${o[0] / k}px ${o[1] / k}px` : '';
   }
 }
+const saveLayout = () => { try { localStorage.setItem(KEY, JSON.stringify(layout)); } catch { /* private mode */ } };
 export const arrange = {
   on: false,
   start() { this.on = true; document.body.classList.add('arrange'); },
-  stop() { this.on = false; document.body.classList.remove('arrange'); try { localStorage.setItem(KEY, JSON.stringify(layout)); } catch { /* private mode */ } },
-  reset() { layout = {}; placeButtons(); },
+  stop() { this.on = false; document.body.classList.remove('arrange'); saveLayout(); },
+  reset() { layout = {}; placeButtons(); saveLayout(); },
 };
 
 /** act: { look(dx, dy), press(name), release(name), pause() } */
@@ -121,14 +122,14 @@ export function initTouch(act) {
     h.x = e.clientX; h.y = e.clientY;
     const fast = touch.flick ? 1 + Math.min(0.6, Math.hypot(dx, dy) / 60) : 1; // the same swipe always turns the same amount, unless you want flicks to go further
     if (Math.abs(dx) + Math.abs(dy) > 1) thumb.at = performance.now() / 1000;
-    act.look(dx * fast, dy * fast);
+    act.look(dx * fast, dy * fast, h.kind); // dragging from the shoot button can have its own speed
   });
   const end = (e) => {
     const h = held.get(e.pointerId);
     if (!h) return;
     held.delete(e.pointerId);
     if (h.kind === 'stick') resetStick();
-    else if (h.kind === 'move') h.b.classList.remove('down');
+    else if (h.kind === 'move') { h.b.classList.remove('down'); saveLayout(); } // kept even if Done is never pressed
     else if (h.b) { h.b.classList.remove('down'); act.release(h.kind); }
   };
   layer.addEventListener('pointerup', end);

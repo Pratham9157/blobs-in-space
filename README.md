@@ -18,6 +18,8 @@ A multiplayer shooter for 1 to 20 blobs, in the browser, on phones and computers
 
 **Most pops in 4 minutes wins.** Weight stolen breaks a tie.
 
+**Fart jetpack.** Too far to fight? A fart pushes you about ten metres the way you're looking, a little up off the ground. It recharges in 6 seconds, up to 10 when you're huge, and everyone hears it. You can't fart mid-flight from a launch pad.
+
 **A fresh spawn is safe for a moment.** For 1.25 seconds after you appear nobody can hurt you, and you can't shoot either (the reload ring counts it down).
 
 ## Play with friends
@@ -49,6 +51,7 @@ One for each kind of evening:
 | The big button | Shoot | Click |
 | The small guns | Switch gun | 1, 2, 3, Q or wheel |
 | Jump | Jump, and again in the air | Space |
+| 💨 | Fart jetpack | Shift or right click |
 | Tap a map, then Ready | Between matches | 1, 2, 3, then R |
 | Tap the scores | Everyone's score | Tab |
 
@@ -57,7 +60,7 @@ Stand on a launch pad and jump to fly to the next planet. Walking over one does 
 **The host decides about bots and aim help for phones** (on at first). The first person in a room is the host. Changes wait for the next game. If the host leaves, the next person takes over.
 
 **Make the controls yours** in the pause menu, under Settings:
-- **Look speed**: one for phones, one for the mouse. A swipe always turns the same amount, unless you switch on **Fast swipes turn further**.
+- **Look speed**: one for phones, one for the mouse. On phones, aiming by dragging from the shoot button is faster still (**Aim speed on the shoot button**, 1.6× at first). A swipe always turns the same amount, unless you switch on **Fast swipes turn further**.
 - **Move buttons**: drag any button where your thumb wants it. **Button size** and **Button see-through** change how big and how solid they are. Each phone remembers its own layout.
 - **Screen shake** is off unless you want it.
 
