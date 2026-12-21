@@ -1,6 +1,7 @@
 // Thumbs: left half of the screen is a floating joystick, right half looks around.
 // Every button on the right also looks around when you drag from it, so you can shoot and aim with one thumb.
 const $ = (s) => document.querySelector(s);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const stick = { x: 0, z: 0 };
 /** When the right thumb last moved the view. While it rests, the game may help with the camera. */
@@ -8,7 +9,7 @@ export const thumb = { at: -9, walked: false };
 // some Android phones claim they can hover, so ask about the pointer instead
 const is = (q) => matchMedia(q).matches;
 const check = () => is('(pointer: coarse)') || (navigator.maxTouchPoints > 0 && !is('(any-pointer: fine)'));
-export const touch = { on: check() };
+export const touch = { on: check(), flick: false };
 
 const apply = () => document.body.classList.toggle('touch', touch.on);
 apply();
@@ -29,6 +30,26 @@ export async function immersive() {
   try { await screen.orientation?.lock?.('landscape'); } catch { /* iPhone */ }
   try { await navigator.wakeLock?.request('screen'); } catch { /* needs https */ }
 }
+
+// ---- where the buttons sit: each one can be dragged somewhere else, and that is remembered on this device ----
+const KEY = 'chonk.layout';
+const readLayout = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+let layout = readLayout();
+const padK = () => +getComputedStyle($('#pad')).getPropertyValue('--k') || 1;
+/** Put every button where the player left it (offsets from its usual place, in screen pixels). */
+export function placeButtons() {
+  const k = padK();
+  for (const b of document.querySelectorAll('#pad button')) {
+    const o = layout[b.dataset.act];
+    b.style.translate = o ? `${o[0] / k}px ${o[1] / k}px` : '';
+  }
+}
+export const arrange = {
+  on: false,
+  start() { this.on = true; document.body.classList.add('arrange'); },
+  stop() { this.on = false; document.body.classList.remove('arrange'); try { localStorage.setItem(KEY, JSON.stringify(layout)); } catch { /* private mode */ } },
+  reset() { layout = {}; placeButtons(); },
+};
 
 /** act: { look(dx, dy), press(name), release(name), pause() } */
 export function initTouch(act) {
@@ -60,6 +81,10 @@ export function initTouch(act) {
     e.preventDefault();
     try { layer.setPointerCapture(e.pointerId); } catch { /* already gone */ }
     let b = e.target.closest?.('[data-act]');
+    if (arrange.on) { // moving buttons, not playing
+      if (b && b.closest('#pad')) { const o = layout[b.dataset.act] || [0, 0]; held.set(e.pointerId, { kind: 'move', b, x: e.clientX, y: e.clientY, o: o.slice() }); b.classList.add('down'); }
+      return;
+    }
     if (!b) { // near misses count: thumbs are wide
       let best = 26;
       for (const x of layer.querySelectorAll('#pad button')) {
@@ -84,9 +109,17 @@ export function initTouch(act) {
     const h = held.get(e.pointerId);
     if (!h) return;
     if (h.kind === 'stick') return moveStick(e.clientX, e.clientY);
+    if (h.kind === 'move') { // keep the whole button on the screen
+      const r = h.b.getBoundingClientRect(), cur = layout[h.b.dataset.act] || [0, 0];
+      const homeX = r.left - cur[0], homeY = r.top - cur[1];
+      const x = clamp(h.o[0] + e.clientX - h.x, -homeX, innerWidth - r.width - homeX), y = clamp(h.o[1] + e.clientY - h.y, -homeY, innerHeight - r.height - homeY);
+      layout[h.b.dataset.act] = [Math.round(x), Math.round(y)];
+      placeButtons();
+      return;
+    }
     const dx = e.clientX - h.x, dy = e.clientY - h.y;
     h.x = e.clientX; h.y = e.clientY;
-    const fast = 1 + Math.min(0.9, Math.hypot(dx, dy) / 45); // flicks turn further
+    const fast = touch.flick ? 1 + Math.min(0.6, Math.hypot(dx, dy) / 60) : 1; // the same swipe always turns the same amount, unless you want flicks to go further
     if (Math.abs(dx) + Math.abs(dy) > 1) thumb.at = performance.now() / 1000;
     act.look(dx * fast, dy * fast);
   });
@@ -95,6 +128,7 @@ export function initTouch(act) {
     if (!h) return;
     held.delete(e.pointerId);
     if (h.kind === 'stick') resetStick();
+    else if (h.kind === 'move') h.b.classList.remove('down');
     else if (h.b) { h.b.classList.remove('down'); act.release(h.kind); }
   };
   layer.addEventListener('pointerup', end);
@@ -104,5 +138,5 @@ export function initTouch(act) {
   // stop the browser from zooming, selecting and bouncing mid-fight
   for (const t of ['gesturestart', 'dblclick', 'selectstart'])
     document.addEventListener(t, (e) => { if (touch.on && !/INPUT|SELECT/.test(e.target.tagName)) e.preventDefault(); }, { passive: false });
-  return () => { for (const h of held.values()) if (h.b) { h.b.classList.remove('down'); act.release(h.kind); } held.clear(); resetStick(); };
+  return () => { for (const h of held.values()) if (h.b && h.kind !== 'move') { h.b.classList.remove('down'); act.release(h.kind); } held.clear(); resetStick(); };
 }

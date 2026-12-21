@@ -62,7 +62,7 @@
     <input id="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Your name" aria-label="Your name">
     <div id="colors" role="group" aria-label="Colour"></div>
     <div id="hats" role="group" aria-label="Hat"></div>
-    <div id="aids" class="aids"><b></b><label><input type="checkbox" data-aid="shoot"> Phones auto-shoot</label><label><input type="checkbox" data-aid="aim"> Phones get aim help</label><small></small></div>
+    <div id="aids" class="aids"><b></b><label><input type="checkbox" data-aid="aim"> Phones get aim help</label><small></small></div>
     <button id="play" type="submit" disabled>Connecting</button>
     <button id="friends" type="button">Invite friends</button>
     <p id="status" role="status"></p>
@@ -79,15 +79,19 @@
     <div class="top"><button id="resume">Back in</button><button id="invite2" type="button">Invite friends</button></div>
     <h3>Players</h3>
     <div id="who"></div>
-    <div id="aids2" class="aids"><b></b><label><input type="checkbox" data-aid="shoot"> Phones auto-shoot</label><label><input type="checkbox" data-aid="aim"> Phones get aim help</label><small></small></div>
+    <div id="aids2" class="aids"><b></b><label><input type="checkbox" data-aid="aim"> Phones get aim help</label><small></small></div>
     <div class="go"><p id="about">The next map is picked by everyone once this match ends.</p><button id="endmatch" type="button" hidden>End match</button></div>
     <details id="set">
       <summary>Settings</summary>
       <div id="opts">
-        <label class="row t" id="autorow"><input id="auto" type="checkbox"> Shoot by itself when aimed at someone</label>
+        <label class="t"><span>Look speed <output id="sensTn"></output></span><input id="sensT" type="range" min="0.2" max="2.5" step="0.05"></label>
+        <label class="m"><span>Look speed <output id="sensMn"></output></span><input id="sensM" type="range" min="0.1" max="3" step="0.05"></label>
+        <label class="row t"><input id="flick" type="checkbox"> Fast swipes turn further</label>
         <label class="row t"><input id="steer" type="checkbox"> Turn the view by itself while walking</label>
         <label class="t">Button size <input id="size" type="range" min="0.8" max="1.35" step="0.05"></label>
-        <label>Look speed <input id="sens" type="range" min="0.2" max="3" step="0.05"></label>
+        <label class="t">Button see-through <input id="alpha" type="range" min="0.15" max="1" step="0.05"></label>
+        <div class="t"><button id="move" type="button">Move buttons</button></div>
+        <label class="row"><input id="shake" type="checkbox"> Screen shake</label>
         <label>Volume <input id="vol" type="range" min="0" max="1" step="0.02"></label>
         <label>Bots: fill up to <output id="filln">0</output> players <input id="fill" type="range" min="0" max="20" step="1"><small id="fillwho"></small></label>
         <label>Graphics
@@ -114,6 +118,7 @@
     </details>
   </div>
 </section>
+<div id="arrange"><p>Drag the buttons where your thumbs like them</p><button id="arrReset" type="button">Reset</button><button id="arrDone" type="button">Done</button></div>
 <div id="turn"><b>Turn your phone sideways</b></div>
 <script type="module" src="/js/main.js"></script>
 </body>

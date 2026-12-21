@@ -1,5 +1,6 @@
 // Bots move with the same code as people and carry the same three guns, picked by range. Each one has a fixed skill:
-// how long it takes to react, and how far its shots stray. Nothing else about them is random,
+// how long it takes to react, how far its shots stray and how well it leads a runner. Moving targets are much harder
+// for them than still ones, so dodging pays. Nothing else about them is random,
 // so you can learn how to beat them.
 import { add, sub, mul, mad, dot, cross, len, dist, norm, reject, clamp, anyPerp } from '../shared/vec.js';
 import { PADS, PLANETS, nearest, upAt, onLava, headTo, raycast, project } from '../shared/world.js';
@@ -20,8 +21,10 @@ export function makeBrain(p) {
     think: 0, target: null, seenAt: 0, goal: null, strafe: rand() < 0.5 ? 1 : -1, strafeAt: 0, fireAt: 0, jumpAt: 2,
     goalUntil: 0, skip: new Set(), checkAt: 0, from: null, unstickUntil: 0, unstick: null, hop: null,
     // a spread of players, from clumsy to decent. Nobody is perfect
-    react: 0.35 + rand() * 0.3, // seconds before the first shot at a new target
-    error: 0.03 + rand() * 0.04, // radians of aim error
+    react: 0.6 + rand() * 0.45, // seconds before the first shot at a new target
+    error: 0.05 + rand() * 0.045, // radians of aim error against someone standing still
+    lead: 0.5 + rand() * 0.4, // how much of a runner's movement it remembers to aim ahead for
+    wobble: [0, 0, 0], // a slow drift in its aim, so misses go one way for a while, like a person's
     // the distance it likes to fight at, which decides its favourite gun: brawlers, middlers, snipers
     range: ((k) => (k < 0.3 ? 6 + rand() * 4 : k < 0.6 ? 34 + rand() * 10 : 14 + rand() * 8))(rand()),
     reset(q) { this.s = newBody(q.p, upAt(nearest(q.p).pl, q.p)); this.s.v = q.v.slice(); this.target = null; this.think = 0; this.goal = null; this.hop = null; this.from = null; },
@@ -40,7 +43,7 @@ function choose(room, p, b) {
   for (const o of room.players.values()) {
     if (o === p || !o.alive || o.safe) continue;
     const d = dist(o.p, s.p), same = nearest(o.p).pl.i === here;
-    if (!same && (d > 45 || !clear(muzzle(s.p, s.up, norm(sub(o.p, s.p)), p.r), o.p))) continue;
+    if (!same && (d > 40 || !clear(muzzle(s.p, s.up, norm(sub(o.p, s.p)), p.r), o.p))) continue;
     const score = d - (o === was ? 12 : 0) - (o.mass > p.mass * 1.5 ? 6 : 0); // stick with a fight; go for the big ones
     if (score < best && (d < 30 || clear(muzzle(s.p, s.up, norm(sub(o.p, s.p)), p.r), o.p))) { best = score; b.target = o; }
   }
@@ -92,6 +95,7 @@ export function driveBot(room, p, dt) {
     wish = add(mul(toward, fwd), mul(side, b.strafe * 0.75));
     look = norm(add(norm(reject(d, n)), mul(n, -0.05)));
   }
+  const toPad = b.goal && PADS.find((q) => q.p === b.goal); // pads need a jump
   if (b.goal) {
     const d = reject(sub(b.goal, s.p), n);
     if (b.hop && len(d) < 3 + p.r) { b.goal = null; b.leap = 0.9; b.leapTo = b.hop; b.hop = null; }
@@ -135,6 +139,7 @@ export function driveBot(room, p, dt) {
   if (tg && t > b.jumpAt && s.grounded) { inp.jump = true; b.jumpAt = t + 1.5 + rand() * 3; } // a hop makes it harder to hit
   if (!s.grounded && s.jumps === 1 && s.air > 0.35 && tg && rand() < 0.02) inp.jump = true;
   if (s.grounded && onLava(pl, s.p, s.r)) inp.jump = true;
+  if (toPad && s.grounded && dist(toPad.p, s.p) < 2.6 + p.r) inp.jump = true;
 
   stepPlayer(s, inp, dt);
   s.ev.length = 0;
@@ -150,10 +155,14 @@ export function driveBot(room, p, dt) {
   const want = line && gap < 13 ? 1 : line && gap > 32 ? 2 : 0;
   if (want !== p.wep) { p.wep = want; b.fireAt = t + SWITCH + 0.1; return; }
   const w = WEAPONS[p.wep];
-  b.fireAt = t + (w.rate / 1000) * (1.25 + rand() * 0.5);
-  const lead = mad(tg.p, tg.v, clamp(gap / w.speed, 0, 0.8));
+  b.fireAt = t + (w.rate / 1000) * (1.5 + rand() * 0.8);
+  const lead = mad(tg.p, tg.v, clamp(gap / w.speed, 0, 0.8) * b.lead);
   const m = w.straight ? { d: norm(sub(lead, o)), h: 0, s: 1 } : solveAim(o, lead, 0);
-  const e = b.error;
-  m.d = norm(add(m.d, [(rand() - 0.5) * e * 2, (rand() - 0.5) * e * 2, (rand() - 0.5) * e * 2]));
+  // people who dodge are hard to hit: sideways speed and being in the air both spoil the aim
+  const across = len(reject(sub(tg.v, s.v), norm(sub(tg.p, s.p))));
+  const tracked = Math.min(1, (t - b.seenAt) / 4);
+  const e = b.error * (1.25 - tracked * 0.35) * (1 + across / 15) * (tg.flags & F.GROUND ? 1 : 1.3);
+  b.wobble = add(mul(b.wobble, 0.6), [(rand() - 0.5) * e * 1.6, (rand() - 0.5) * e * 1.6, (rand() - 0.5) * e * 1.6]);
+  m.d = norm(add(m.d, add(b.wobble, [(rand() - 0.5) * e, (rand() - 0.5) * e, (rand() - 0.5) * e])));
   room.shoot(p, { o, ...m, w: p.wep, seed: (rand() * 4e9) >>> 0 });
 }

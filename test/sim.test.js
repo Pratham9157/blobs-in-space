@@ -14,7 +14,7 @@ for (const id in MAPS) {
 useWorld(id);
 console.log(`\n======== ${MAPS[id].name}`);
 ok(PROPS.length > 40, `${PROPS.length} props`);
-if (PADS.length && id !== 'crumbs') for (const pl of PLANETS) ok(PADS.some((p) => p.pl === pl.i), `${pl.name} has ${PADS.filter((p) => p.pl === pl.i).length} launch pads`);
+if (PADS.length) for (const pl of PLANETS) ok(PADS.some((p) => p.pl === pl.i), `${pl.name} has ${PADS.filter((p) => p.pl === pl.i).length} launch pads`);
 
 console.log('walking');
 for (const pl of PLANETS) {
@@ -72,14 +72,16 @@ for (const pl of PLANETS) {
 console.log('launch pads');
 for (const pad of PADS) {
   const s = newBody(mad(pad.p, pad.up, 1.1), pad.up);
-  let seen = false, arrived = -1;
+  let seen = false, arrived = -1, early = false;
   for (let i = 0; i < 60 * 8; i++) {
-    stepPlayer(s, idle, 1 / 60, env);
+    stepPlayer(s, { ...idle, jump: i > 30 && s.grounded && !seen }, 1 / 60, env); // standing half a second first: only the jump launches
+    if (i <= 30 && s.ev.includes('launch')) early = true;
     if (s.ev.includes('launch')) seen = true;
     s.ev.length = 0;
     if (seen && s.pl === pad.to && s.alt < 1.5) { arrived = i / 60; break; }
   }
   ok(arrived > 0, `${PLANETS[pad.pl].name} -> ${PLANETS[pad.to].name} ${arrived.toFixed(1)}s`);
+  ok(!early, `${PLANETS[pad.pl].name}: standing on the pad does not launch you`);
 }
 
 }

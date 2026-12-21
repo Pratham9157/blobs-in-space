@@ -178,7 +178,8 @@ export class Hud {
       : !mine.ready ? (small ? 'Then press Ready' : 'Then press Ready (or R)') : `Waiting for ${waiting.length > 3 ? waiting.length + ' people' : waiting.join(', ')}`;
     const next = el('div', undefined, 'next');
     this.cards = st.options.map((o, i) => {
-      const b = tile(mapPic(o.map), MAPS[o.map].name), who = el('span', undefined, 'who');
+      const m = MAPS[o.map], b = tile(mapPic(o.map), m.name, m.text), who = el('span', undefined, 'who');
+      if (m.level) b.append(el('em', m.level, 'lvl ' + m.level.toLowerCase()));
       for (const x of st.list) if (x.pick === i) { const q = st.who(x.id); if (q) { const n = el('u', q.name); n.style.background = hex(q.color); who.append(n); } }
       b.append(who);
       b.setAttribute('aria-pressed', mine?.pick === i);

@@ -5,19 +5,19 @@
 import { mad, len, dist, norm, clamp, reject, finite3, mul, sub, dot } from '../shared/vec.js';
 import { MAPS, PLANETS, HOLE, useWorld, nearest, upAt, surfacePoint, onLava, project } from '../shared/world.js';
 import { radiusOf, expandShot, stepBullet } from '../shared/physics.js';
-import { WEAPONS, KEEP, damage, POP_MASS, START_MASS, HATS, COLORS } from '../shared/weapons.js';
+import { WEAPONS, KEEP, SPAWN_SAFE, damage, POP_MASS, START_MASS, HATS, COLORS } from '../shared/weapons.js';
 import { F, packSnap, unpackState } from '../shared/proto.js';
 import { makeBrain, driveBot, BOT_NAMES } from './bots.js';
 
 export const MAX_PLAYERS = 20;
-export const MAP_IDS = ['drain', 'breakfast', 'crumbs'];
-const ROUND = 240, SAFE = 2.5, RESPAWN = 3, FOOD = 36, SNACK = 5;
+export const MAP_IDS = ['meadow', 'breakfast', 'drain']; // easy, medium, hard
+const ROUND = 240, SAFE = SPAWN_SAFE, RESPAWN = 3, FOOD = 36, SNACK = 5;
 const DT = 1 / 60;
 const rand = Math.random;
 const pick = (a) => a[Math.floor(rand() * a.length)];
 const r2 = (p) => p.map((x) => Math.round(x * 100) / 100);
 const freshStats = () => ({ kills: 0, deaths: 0, hits: 0, fired: 0, stolen: 0, longest: 0, peak: START_MASS, drained: 0, lava: 0 });
-const readAids = (a) => ({ shoot: a?.shoot === true, aim: a?.aim !== false });
+const readAids = (a) => ({ shoot: false, aim: a?.aim !== false }); // auto-shoot is gone: with everyone dodging it only got in the way
 
 export class Room {
   constructor(name, opts = {}) {
@@ -35,7 +35,7 @@ export class Room {
     this.last = performance.now();
     this.snapAt = 0;
     this.round = opts.round ?? ROUND;
-    this.map = opts.map ?? 'drain';
+    this.map = opts.map ?? 'meadow';
     this.host = 0; // whoever has been here longest decides how much phones are helped
     this.aids = { shoot: false, aim: true };
     this.nextAids = this.aids; // changes wait for the next game, so nobody can flip them mid-fight
@@ -257,7 +257,7 @@ export class Room {
       if (s > bd) { bd = s; best = c; }
     }
     p.mass = START_MASS; p.alive = true; p.lastHurt = null;
-    p.safe = true; p.safeUntil = this.time + SAFE;
+    p.safe = true; p.safeUntil = this.time + SAFE; p.spawnedAt = this.time;
     this.teleport(p, best, [0, 0, 0], 'spawn');
   }
 
@@ -313,8 +313,9 @@ export class Room {
     const w = Number.isInteger(m.w) ? WEAPONS[m.w] : null;
     // the reload belongs to the gun you last fired, so switching guns never skips it
     if (!w || !p.alive || this.phase !== 'play' || this.time - p.lastFire < p.reload * 0.85) return;
+    if (p.spawnedAt && this.time - p.spawnedAt < SAFE - 0.15) return; // fresh off the spawn: protected, and harmless too
     p.lastFire = this.time; p.reload = w.rate / 1000; p.wep = m.w;
-    p.safe = false;
+    p.safe = false; // the short cover after a reconnect ends when you shoot
     p.stats.fired++;
     const shot = { id: this.nextBullet, own: p.id, w: m.w, o: r2(m.o), d: norm(m.d), h: clamp(+m.h || 0, 0, 2), s: m.s ? 1 : 0, seed: m.seed >>> 0, c: m.c };
     this.emit('shot', shot);

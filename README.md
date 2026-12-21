@@ -18,9 +18,11 @@ A multiplayer shooter for 1 to 20 blobs, in the browser, on phones and computers
 
 **Most pops in 4 minutes wins.** Weight stolen breaks a tie.
 
+**A fresh spawn is safe for a moment.** For 1.25 seconds after you appear nobody can hurt you, and you can't shoot either (the reload ring counts it down).
+
 ## Play with friends
 
-Press **Invite friends** in the menu. It makes a private room and a link to send. A private room has only you and your friends: no bots, unless the host adds some in Settings. Without a link you land in the public room, where bots make sure there is always someone to shoot.
+Press **Invite friends** in the menu. It makes a private room and a link to send. A private room has only you and your friends: no bots, unless the host adds some in Settings. Without a link you land in the public room, where bots make sure there is always someone to shoot. Bots are beatable on purpose: they react late, and they miss a lot more when you strafe and jump.
 
 On a phone, hold it sideways. On an iPhone, use Share, then Add to Home Screen, to lose the browser bars.
 
@@ -32,9 +34,11 @@ The host can also end a match early (**End match** in the pause menu) and **Kick
 
 ## Maps
 
-- **The Drain**: six planets around a black hole. Do not fall in.
-- **Breakfast**: toast, a fried egg with a bouncy yolk, slippery pancakes, very hot coffee.
-- **Crumbs**: tiny moons, close enough to jump between.
+One for each kind of evening:
+
+- **The Meadow** (easy): one big, gentle planet. Nowhere to fall and nothing to trip over, so it's all about the shooting.
+- **Breakfast** (medium): toast, a fried egg with a bouncy yolk, a sausage and slippery pancakes, linked by launch pads.
+- **The Drain** (hard): six odd planets around a black hole: ice, lava, a bouncy jelly, a donut and a cube. Don't fall in.
 
 ## Controls
 
@@ -48,11 +52,14 @@ The host can also end a match early (**End match** in the pause menu) and **Kick
 | Tap a map, then Ready | Between matches | 1, 2, 3, then R |
 | Tap the scores | Everyone's score | Tab |
 
-Launch pads throw you to the next planet.
+Stand on a launch pad and jump to fly to the next planet. Walking over one does nothing, so a fight never sends you flying by accident.
 
-**The host decides about bots and how much phones are helped.** The first person in a room is the host and can allow auto-shoot (off at first) and aim help (on at first). Changes wait for the next game. If the host leaves, the next person takes over.
+**The host decides about bots and aim help for phones** (on at first). The first person in a room is the host. Changes wait for the next game. If the host leaves, the next person takes over.
 
-Turning while walking, button size and look speed can all be changed in the pause menu.
+**Make the controls yours** in the pause menu, under Settings:
+- **Look speed**: one for phones, one for the mouse. A swipe always turns the same amount, unless you switch on **Fast swipes turn further**.
+- **Move buttons**: drag any button where your thumb wants it. **Button size** and **Button see-through** change how big and how solid they are. Each phone remembers its own layout.
+- **Screen shake** is off unless you want it.
 
 ## Run it yourself
 

@@ -72,6 +72,7 @@ export function stepPlayer(s, inp, dt, env = {}) {
 
   // ---- jump, then once more in the air ----
   if (s.grounded) { s.air = 0; s.jumps = 2; } else s.air += dt;
+  const hop = inp.jump && s.jumps > 1 && s.air < 0.14; // a jump from the ground: on a launch pad, that is what launches you
   if (inp.jump && (s.jumps > 1 ? s.air < 0.14 : false)) {
     s.v = mad(s.v, n, 15 * Math.pow(s.r, 0.2) - Math.min(0, dot(s.v, n)));
     s.jumps = 1; s.grounded = false; s.air = 1; s.ev.push('jump');
@@ -96,10 +97,10 @@ export function stepPlayer(s, inp, dt, env = {}) {
     if (gap < 0.35 && dot(s.v, m) < 5) { s.p = mad(s.p, m, -gap); s.grounded = true; }
   }
 
-  // ---- launch pads ----
-  if (s.grounded) {
+  // ---- launch pads: only when you jump on one, so walking across never throws you off mid-fight ----
+  if (hop) {
     for (const pad of PADS) {
-      if (pad.pl === s.pl && dist(pad.p, s.p) < 2.6 + s.r) {
+      if (pad.pl === s.pl && dist(pad.p, s.p) < 3.4 + s.r) {
         s.v = mul(pad.dir, 74); s.launch = 3.2; s.launchTo = pad.to;
         s.grounded = false; s.jumps = 1; s.air = 1; s.p = mad(s.p, pad.up, 0.6);
         s.ev.push('launch');

@@ -255,9 +255,9 @@ export function buildWorld(stage) {
   const ringG = new THREE.TorusGeometry(2.6, 0.28, 8, 28).rotateX(Math.PI / 2);
   const discG = new THREE.CylinderGeometry(2.6, 2.9, 0.5, 28);
   const arrowG = new THREE.ConeGeometry(0.75, 1.3, 4);
-  const ringM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 2.4, 2.8) });
+  const ringM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.3, 1.5) });
   const discM = new THREE.MeshStandardMaterial({ color: 0x2b2140, roughness: 0.5 });
-  const arrows = new THREE.InstancedMesh(arrowG, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 2.2, 2.6) }), PADS.length * 5);
+  const arrows = new THREE.InstancedMesh(arrowG, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.9, 1.05), transparent: true, opacity: 0.6 }), PADS.length * 5);
   arrows.frustumCulled = false;
   scene.add(arrows);
   const Y = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3();
@@ -274,9 +274,9 @@ export function buildWorld(stage) {
     PADS.forEach((pad, i) => {
       Q.setFromUnitVectors(Y, V(pad.dir));
       for (let k = 0; k < 5; k++) {
-        const f = (k / 5 + t * 0.35) % 1;
-        P.copy(V(pad.p)).addScaledVector(V(pad.dir), 1.5 + f * 15);
-        S.setScalar(Math.sin(f * Math.PI) * 0.9 + 0.001);
+        const f = (k / 5 + t * 0.18) % 1; // a calm drift, not a strobe
+        P.copy(V(pad.p)).addScaledVector(V(pad.dir), 1.5 + f * 9);
+        S.setScalar(Math.sin(f * Math.PI) * 0.6 + 0.001);
         arrows.setMatrixAt(i * 5 + k, M.compose(P, Q, S));
       }
     });

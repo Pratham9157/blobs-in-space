@@ -4,15 +4,15 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { add, sub, mul, mad, dot, cross, len, dist, norm, clamp, smooth, reject, lerp3, rotAxis } from '/shared/vec.js';
-import { MAPS, MAP, PLANETS, useWorld, nearest, upAt, raycast } from '/shared/world.js';
+import { MAPS, MAP, PLANETS, PADS, useWorld, nearest, upAt, raycast } from '/shared/world.js';
 import { newBody, stepPlayer, stepBullet, expandShot, solveAim, muzzle, radiusOf } from '/shared/physics.js';
-import { WEAPONS, SWITCH, HATS, COLORS } from '/shared/weapons.js';
+import { WEAPONS, SWITCH, SPAWN_SAFE, HATS, COLORS } from '/shared/weapons.js';
 import { F, packState, unpackSnap } from '/shared/proto.js';
 import { buildWorld, FoodField } from './scenery.js';
 import { Chonk, icons } from './chonk.js';
 import { Fx } from './fx.js';
 import { Hud, hex, tile, mapPic } from './hud.js';
-import { stick, thumb, touch, haptic, immersive, initTouch } from './touch.js';
+import { stick, thumb, touch, haptic, immersive, initTouch, arrange, placeButtons } from './touch.js';
 import { initAudio, setVolume, setEar, setLoops, sfx } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
@@ -86,7 +86,7 @@ scene.add(dots);
 
 // ================================================================ state
 const net = { ws: null, next: null, offset: null, id: 0, joined: false, inst: null, key: null, again: false, lostAt: 0, strays: 0 };
-const game = { phase: 'lobby', ends: 0, results: null, options: [], lobby: { list: [], startAt: 0 }, fill: 6, map: 'drain' };
+const game = { phase: 'lobby', ends: 0, results: null, options: [], lobby: { list: [], startAt: 0 }, fill: 6, map: 'meadow' };
 const players = new Map();
 const me = {
   alive: false, body: null, pitch: -0.12, epoch: 0, wep: 0, readyAt: 0, wait: 1, seq: 0, mass: 100, sentAt: 0, killer: 0, deadAt: 0,
@@ -94,7 +94,7 @@ const me = {
 };
 const keys = new Set();
 const input = { fire: false, jump: false };
-const opts = { sens: store('sens', 1), vol: store('vol', 0.6), gfx: store('gfx', 'auto'), auto: store('shoots', true), steer: store('steer', true), size: store('size', 1) };
+const opts = { sensT: store('sensT', 1), sensM: store('sensM', 1), vol: store('vol', 0.6), gfx: store('gfx', 'auto'), steer: store('steer', true), size: store('size', 1), alpha: store('alpha', 0.8), shake: store('shake', false), flick: store('flick', false) };
 const T = () => performance.now() / 1000;
 const serverNow = () => T() + (net.offset ?? 0);
 
@@ -117,12 +117,11 @@ function meta(m) {
 function drop(id) { const p = players.get(id); if (p) { p.avatar.dispose(); players.delete(id); } }
 
 // ---- how much phones are helped: the host decides, and only before a game starts ----
-const aids = { host: 0, now: { shoot: false, aim: true }, next: { shoot: false, aim: true }, mine: store('aids', { shoot: false, aim: true }) };
+const aids = { host: 0, now: { aim: true }, next: { aim: true }, mine: { aim: store('aids', { aim: true }).aim !== false } };
 const helped = (k) => touch.on && aids.now[k];
 function showAids() {
   const host = net.joined && aids.host === net.id, empty = ![...players.values()].some((p) => !p.bot);
-  const name = players.get(aids.host)?.name ?? 'the host', late = aids.next.shoot !== aids.now.shoot || aids.next.aim !== aids.now.aim;
-  $('#autorow').hidden = !aids.now.shoot;
+  const name = players.get(aids.host)?.name ?? 'the host', late = aids.next.aim !== aids.now.aim;
   $('#endmatch').hidden = !host || game.phase !== 'play';
   showPeople();
   $('#fill').disabled = !host; $('#fillwho').textContent = host ? '' : `${name} decides`;
@@ -273,7 +272,7 @@ function setGame(e) {
   $('#now img').src = mapPic(e.map); $('#now b').textContent = MAPS[e.map].name; $('#now span').textContent = 'Most pops wins';
   setAids(e.aids);
 }
-function intro() { hud.intro(MAPS[game.map].name, `Most pops in 4 minutes wins.${aids.now.shoot ? ' Phones shoot by themselves.' : ''}`); }
+function intro() { hud.intro(MAPS[game.map].name, 'Most pops in 4 minutes wins.'); }
 
 function onEvent(e) {
   const mine = net.joined && e.id === net.id;
@@ -335,6 +334,8 @@ function onEvent(e) {
       if (!mine) break;
       me.epoch = e.e; me.alive = true;
       resetBody(e.p, e.v);
+      // fresh off the spawn: nobody can hurt you, and you cannot shoot yet (the reload ring counts it down)
+      if (e.why === 'spawn') { me.readyAt = Math.max(me.readyAt, T() + SPAWN_SAFE); me.wait = SPAWN_SAFE; }
       hud.dead(null);
       break;
     }
@@ -436,7 +437,7 @@ addEventListener('mousemove', (e) => {
   if (touch.on || !locked() || !me.body) return;
   // Chrome occasionally reports one absurd jump after locking; ignore it
   if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
-  turn(-e.movementX * 0.0022 * opts.sens, -e.movementY * 0.0022 * opts.sens);
+  turn(-e.movementX * 0.0018 * opts.sensM, -e.movementY * 0.0018 * opts.sensM);
 });
 
 addEventListener('wheel', (e) => { if (locked() && net.joined && game.phase === 'play') setGun((me.wep + (e.deltaY > 0 ? 1 : WEAPONS.length - 1)) % WEAPONS.length); }, { passive: true });
@@ -463,7 +464,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 
 const letGo = initTouch({
-  look: (dx, dy) => { const k = opts.sens * (me.aimWho && aids.now.aim ? 0.7 : 1); if (me.body && net.joined) turn(-dx * 0.0052 * k, -dy * 0.0046 * k); },
+  look: (dx, dy) => { const k = opts.sensT * (me.aimWho && aids.now.aim ? 0.75 : 1); if (me.body && net.joined) turn(-dx * 0.0058 * k, -dy * 0.0048 * k); },
   press(a) {
     if (!net.joined) return;
     if (a === 'fire') input.fire = input.click = true;
@@ -553,8 +554,7 @@ function computeShot() {
 function tryFire() {
   const b = me.body, w = WEAPONS[me.wep], now = T();
   if (!me.alive || game.phase !== 'play') { input.click = false; return; }
-  const foe = helped('shoot') && opts.auto && me.aimWho && !me.aimWho.safe ? dist(me.aimWho.p, b.p) : 1e9;
-  if (!(input.fire || input.click || foe < Math.min(90, w.speed * w.life * 0.8))) return;
+  if (!(input.fire || input.click)) return;
   if (now < me.readyAt) return;
   input.click = false;
   me.readyAt = now + w.rate / 1000; me.wait = w.rate / 1000;
@@ -566,7 +566,6 @@ function tryFire() {
   p.avatar.kick = 1;
   sfx.shot(me.wep, null, b.r);
   fx.puff(s.o, 3, { color: w.color, speed: 5, size: 0.12, life: 0.15, glow: 2, grav: 0 });
-  me.shake = Math.max(me.shake, w.recoil * 0.018);
   const kick = mul(s.d, -w.recoil / Math.pow(b.r, 0.4)), upk = dot(kick, b.up);
   b.v = add(b.v, b.grounded && upk < 3 ? reject(kick, b.up) : kick);
   if (upk > 4) { b.v = mad(b.v, b.up, -Math.min(0, dot(b.v, b.up)) * 0.6); b.grounded = false; b.air = Math.max(b.air, 0.1); }
@@ -585,6 +584,7 @@ function simulateMe(dt) {
   input.jump = false;
   if (on) aimAssist(dt);
   const n = Math.max(1, Math.ceil(dt / (1 / 60)));
+  const held = lookDir(); // in the air "up" swings toward the next planet: keep the aim where it was
   for (let i = 0; i < n; i++) {
     stepPlayer(b, inp, dt / n);
     inp.jump = false;
@@ -593,9 +593,14 @@ function simulateMe(dt) {
       if (ev === 'puff') { sfx.puff(null, b.r); fx.puff(mad(b.p, b.up, -b.r), 8, { color: 0xffffff, speed: 5, size: 0.22, life: 0.35 }); p.avatar.bump(4); }
       if (ev === 'land') { sfx.land(null, b.r); p.avatar.bump(-7); fx.puff(mad(b.p, b.up, -b.r), 5, { color: 0xe8d8b8, speed: 4, size: 0.16, life: 0.35 }); }
       if (ev === 'boing') { sfx.boing(null, b.r); p.avatar.bump(-8); }
-      if (ev === 'launch') { sfx.launch(null); me.shake = 0.5; p.avatar.bump(9); }
+      if (ev === 'launch') { sfx.launch(null); p.avatar.bump(9); }
     }
     b.ev.length = 0;
+  }
+  if (!b.grounded) me.holdUntil = T() + 0.5; // and for a moment after landing, while "up" settles on the new ground
+  if (T() < me.holdUntil) {
+    const f = reject(held, b.up);
+    if (len(f) > 0.15) { b.f = norm(f); me.pitch = clamp(Math.asin(clamp(dot(held, b.up), -1, 1)), -1.45, 1.45); }
   }
   tryFire();
 
@@ -632,17 +637,27 @@ const camFwd = { v: [0, 0, 1] };
 function placeCamera(dt, t) {
   let pos, at, up;
   if (net.joined && me.body && me.alive) {
-    const b = me.body, d = lookDir(), right = norm(cross(d, b.up));
+    const b = me.body, d = lookDir();
+    // the camera's own "up" follows the body's slowly, so crossing between planets turns the view gently
+    // instead of flipping it; it only ever rolls the picture, the aim is the body's
+    const cu = me.camUp || b.up, ang = Math.acos(clamp(dot(cu, b.up), -1, 1));
+    // ease toward it, and never faster than a calm turn of the head (degrees per second: 100 in the air, 160 on the ground)
+    const step = Math.min(ang * (1 - Math.exp(-(b.grounded ? 7 : 2.5) * dt)), (b.grounded ? 2.8 : 1.75) * dt);
+    let u = b.up;
+    if (ang > 1e-4 && ang < 3.1) { const ax = norm(cross(cu, b.up)); u = norm(add(mul(cu, Math.cos(step)), mul(cross(ax, cu), Math.sin(step)))); }
+    if (!u.every(Number.isFinite) || len(cross(u, d)) < 0.05) u = b.up;
+    const right = norm(cross(d, u));
     const head = mad(b.p, b.up, b.r * 1.05 + 0.55);
     // over the right shoulder, far enough to the side that even a huge blob never covers the crosshair
-    const want = add(mul(d, -(3.9 + b.r * 3.2)), add(mul(right, 0.6 + b.r * 1.2), mul(b.up, 0.35 + b.r * 0.4)));
+    const want = add(mul(d, -(3.9 + b.r * 3.2)), add(mul(right, 0.6 + b.r * 1.2), mul(u, 0.35 + b.r * 0.4)));
     const L = len(want), dir = mul(want, 1 / L);
     const h = raycast(head, dir, L + 0.5);
     const D = h ? Math.max(0.6, h.t - 0.5) : L;
-    me.camD = D < me.camD ? D : me.camD + (D - me.camD) * Math.min(1, dt * 6);
-    pos = mad(head, dir, me.camD);
+    // in quickly when something gets between (but not in one jump), back out slowly
+    me.camD += (D - me.camD) * Math.min(1, dt * (D < me.camD ? 16 : 3));
+    pos = mad(head, dir, Math.min(me.camD, L));
     me.camP = pos;
-    at = add(pos, d); up = b.up; me.camUp = up; camFwd.v = d;
+    at = add(pos, d); up = u; me.camUp = u; camFwd.v = d;
   } else if (net.joined && me.deadP) {
     const k = players.get(me.killer), target = k && k.alive ? k : null, f = smooth(0.5, 1.6, T() - me.deadAt);
     const n = upAt(nearest(me.deadP).pl, me.deadP);
@@ -661,10 +676,11 @@ function placeCamera(dt, t) {
   cam.lookAt(...at);
   const body = me.body && net.joined ? me.body : null;
   const sp = body ? len(body.v) : 0;
-  me.fov += (78 + clamp((sp - 16) * 0.55, 0, 24) - me.fov) * Math.min(1, dt * 5);
+  me.fov += (78 + clamp((sp - 24) * 0.3, 0, 8) - me.fov) * Math.min(1, dt * 3);
   if (Math.abs(cam.fov - me.fov) > 0.05) { cam.fov = me.fov; cam.updateProjectionMatrix(); }
   me.shake = Math.max(0, me.shake - dt * 2.4);
-  if (me.shake > 0) { const s = me.shake ** 2 * 0.055; cam.rotateX((Math.random() - 0.5) * s); cam.rotateY((Math.random() - 0.5) * s); cam.rotateZ((Math.random() - 0.5) * s); }
+  // shaking is off unless you ask for it, and even then it only nudges the camera sideways: the crosshair stays true
+  if (me.shake > 0 && opts.shake) { const s = me.shake ** 2 * 0.25; cam.translateX(Math.sin(t * 47) * s); cam.translateY(Math.sin(t * 61 + 1) * s); }
   cam.updateMatrixWorld();
 
   // the sun always shines on whichever side you are standing
@@ -807,14 +823,18 @@ function frame() {
 const done = { at: 0, i: 0, over: store('tips', false) };
 const TIPS = [
   [() => touch.on ? 'Left thumb: walk' : 'W A S D to walk', () => touch.on ? thumb.walked : keys.size > 0],
-  [() => touch.on ? (aids.now.shoot && opts.auto ? 'Point at someone. It shoots by itself' : 'Big button: shoot') : 'Click to shoot', () => me.seq > 2],
+  [() => touch.on ? 'Big button: shoot' : 'Click to shoot', () => me.seq > 2],
   [() => touch.on ? 'Three guns: tap a small one to switch' : 'Three guns: 1, 2, 3 or Q to switch', () => me.wep !== 0],
   [() => 'Aim level and the glob goes all the way round. It fades with distance', () => me.seq > 12],
   [() => touch.on ? 'Jump, then jump again in the air' : 'Space to jump. Again in the air for a second jump', () => me.body && !me.body.grounded && me.body.jumps === 0],
   [() => 'Hits steal weight. Bigger is easier to hit', () => me.seq > 30],
 ];
 function tips(t) {
-  if (done.over || !me.alive || game.phase !== 'play') return;
+  if (!me.alive || game.phase !== 'play') return;
+  // standing on a launch pad: say what it does (it waits for a jump)
+  const b = me.body, pad = b && b.grounded && PADS.find((q) => q.pl === b.pl && dist(q.p, b.p) < 3.4 + b.r);
+  if (pad || me.padTip) { me.padTip = !!pad; hud.tip(pad ? `${touch.on ? 'Jump' : 'Space'} to fly to ${PLANETS[pad.to].name}` : ''); if (pad) return; }
+  if (done.over) return;
   const [text, did] = TIPS[done.i];
   done.at ||= t;
   if (t - done.at < 4.5) return; // let the game's own title have the first word
@@ -861,13 +881,24 @@ $('#join').onsubmit = (e) => {
   joinNow();
 };
 $('#resume').onclick = () => { initAudio(); grab(); };
-$('#sens').value = opts.sens; $('#sens').oninput = (e) => { opts.sens = +e.target.value; save('sens', opts.sens); };
+for (const k of ['sensT', 'sensM']) {
+  const show = () => { $(`#${k}n`).textContent = opts[k].toFixed(2) + '\u00d7'; };
+  $('#' + k).value = opts[k]; show();
+  $('#' + k).oninput = (e) => { opts[k] = +e.target.value; save(k, opts[k]); show(); };
+}
+$('#shake').checked = opts.shake; $('#shake').onchange = (e) => { opts.shake = e.target.checked; save('shake', opts.shake); };
+touch.flick = opts.flick; $('#flick').checked = opts.flick; $('#flick').onchange = (e) => { opts.flick = touch.flick = e.target.checked; save('flick', opts.flick); };
+const setAlpha = () => $('#touch').style.setProperty('--o', opts.alpha);
+$('#alpha').value = opts.alpha; $('#alpha').oninput = (e) => { opts.alpha = +e.target.value; save('alpha', opts.alpha); setAlpha(); };
+setAlpha();
+$('#move').onclick = () => { $('#pause').hidden = true; arrange.start(); };
+$('#arrReset').onclick = () => arrange.reset();
+$('#arrDone').onclick = () => { arrange.stop(); $('#pause').hidden = false; };
 $('#vol').value = opts.vol; $('#vol').oninput = (e) => { opts.vol = +e.target.value; save('vol', opts.vol); setVolume(opts.vol); };
 setVolume(opts.vol);
 $('#gfx').value = opts.gfx; $('#gfx').onchange = (e) => { opts.gfx = e.target.value; save('gfx', opts.gfx); setQuality(startQuality()); };
-$('#auto').checked = opts.auto; $('#auto').onchange = (e) => { opts.auto = e.target.checked; save('shoots', opts.auto); };
 $('#steer').checked = opts.steer; $('#steer').onchange = (e) => { opts.steer = e.target.checked; save('steer', opts.steer); };
-const setSize = () => $('#pad').style.setProperty('--k', opts.size);
+const setSize = () => { $('#pad').style.setProperty('--k', opts.size); placeButtons(); };
 $('#size').value = opts.size; $('#size').oninput = (e) => { opts.size = +e.target.value; save('size', opts.size); setSize(); };
 setSize();
 $('#fill').oninput = (e) => { $('#filln').textContent = e.target.value; };

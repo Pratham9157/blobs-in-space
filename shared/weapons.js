@@ -16,6 +16,8 @@ export const GLOB = WEAPONS[0];
 export const KEEP = 0.5; // share of the damage the shooter takes for themselves
 /** Seconds after switching before the new gun will fire, so swapping cannot skip a reload. */
 export const SWITCH = 0.25;
+/** Seconds after spawning when nobody can hurt you, and you cannot shoot either. */
+export const SPAWN_SAFE = 1.25;
 
 /** What a hit is worth after the bullet has flown this far. */
 export function damage(w, flown, mass) {

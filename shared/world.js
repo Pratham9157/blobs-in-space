@@ -7,9 +7,18 @@ export const WORLD_R = 300;
 const NO_HOLE = { p: [0, 0, 0], r: 0, pull: 0 };
 
 // arena: the planet team games are played on. links: launch pad routes [from, to, direction?].
+// level: how much the ground itself fights you. Easy is one planet, medium a few, hard everything at once.
 export const MAPS = {
+  meadow: {
+    name: 'THE MEADOW', level: 'Easy', text: 'One big, gentle planet. Nowhere to fall',
+    arena: 0, seed: 4242, sky: [0x061020, 0x10284a, 0x1a0f36], view: { c: [0, 0, 0], d: 92, y: 30 },
+    planets: [
+      { name: 'THE MEADOW', kind: 'grass', shape: 'sphere', c: [0, 0, 0], R: 50, up: [0, 1, 0], hills: 0.35, props: [46, 'tree', 'tree', 'rock', 'rock', 'rock'] },
+    ],
+    links: [],
+  },
   drain: {
-    name: 'THE DRAIN', text: 'Six planets around a black hole',
+    name: 'THE DRAIN', level: 'Hard', text: 'Six planets around a black hole',
     hole: { p: [0, 0, 0], r: 5, pull: 62 }, arena: 0, seed: 20261217,
     sky: [0x04020b, 0x160520, 0x03111f], view: { c: [-84, 4, 10], d: 96, y: 34 },
     planets: [
@@ -23,31 +32,15 @@ export const MAPS = {
     links: [[0, 4], [0, 5], [0, 3], [1, 2], [1, 5], [2, 3], [2, 4], [1, 4], [3, 5], [0, 2]],
   },
   breakfast: {
-    name: 'BREAKFAST', text: 'Fight over the most important meal of the day',
-    arena: 0, seed: 815, sky: [0x10060a, 0x3a1020, 0x301a08], view: { c: [0, 4, 0], d: 78, y: 34 },
+    name: 'BREAKFAST', level: 'Medium', text: 'Four breakfast foods. Mind the slippery pancakes',
+    arena: 0, seed: 815, sky: [0x10060a, 0x3a1020, 0x301a08], view: { c: [0, 4, 0], d: 92, y: 34 },
     planets: [
       { name: 'TOAST', kind: 'toast', shape: 'box', c: [0, 0, 0], h: [25, 3.5, 23], r: 5.5, up: [0.12, 1, 0.15] },
       { name: 'FRIED EGG', kind: 'egg', shape: 'disc', c: [72, 20, 14], R: 23, h: 1.5, r: 4.5, up: [-0.5, 1, 0.1], bounce: 0.95, bounceAbove: 1.4 },
       { name: 'SAUSAGE', kind: 'sausage', shape: 'capsule', c: [-64, 16, 26], h: 25, r: 11, up: [0.3, 0.25, 1] },
       { name: 'PANCAKES', kind: 'pancake', shape: 'disc', c: [4, -56, -38], R: 21, h: 4.5, r: 5, up: [0.25, 1, -0.3], ice: true },
-      { name: 'HOT COFFEE', kind: 'coffee', shape: 'sphere', c: [-12, 52, -62], R: 21, up: [0, 1, 0], lava: -0.7 },
-      { name: 'BLUEBERRY', kind: 'berry', shape: 'sphere', c: [38, -34, 62], R: 13, up: [0.4, 1, 0], bounce: 0.8 },
     ],
-    links: [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [1, 5], [2, 4], [2, 3], [1, 4], [3, 5]],
-  },
-  crumbs: {
-    name: 'CRUMBS', text: 'Tiny moons. Jump from one to the next',
-    arena: 0, seed: 99, sky: [0x02060c, 0x062a3a, 0x1c0a36], view: { c: [0, 0, 0], d: 84, y: 26 },
-    planets: [
-      { name: 'THE CHEESE', kind: 'cheese', shape: 'sphere', c: [0, 0, 0], R: 21, up: [0, 1, 0] },
-      ...[8, 10, 9, 11, 8, 10, 9, 11].map((R, k) => {
-        const a = (k / 8) * Math.PI * 2, d = 21 + 8.5 + R;
-        return { name: ['OLIVE', 'PLUM', 'TRUFFLE', 'GRAPEFRUIT', 'PEA', 'MEATLOAF', 'MARSHMALLOW', 'LIME'][k], kind: 'crumb', tint: k, shape: 'sphere', c: [Math.cos(a) * d, k % 2 ? 7 : -7, Math.sin(a) * d], R, up: [0, 1, 0], ...(k === 6 ? { bounce: 0.85 } : {}) };
-      }),
-      { name: 'CRUMPET', kind: 'crumb', tint: 8, shape: 'sphere', c: [3, 40, -2], R: 10, up: [0, 1, 0] },
-      { name: 'FISHBALL', kind: 'crumb', tint: 9, shape: 'sphere', c: [-3, -40, 2], R: 10, up: [0, 1, 0], ice: true },
-    ],
-    links: [[9, 10, [0, -1, 0]], [1, 5], [3, 7], [9, 2], [9, 6], [10, 4], [10, 8]],
+    links: [[0, 1], [0, 2], [0, 3], [1, 2], [2, 3], [1, 3]],
   },
 };
 
@@ -137,7 +130,7 @@ function height(pl, s, n) {
     case 'grass': {
       const a = S(n[0] * 4.1 + 1.3) * S(n[1] * 4.7 + 0.4) * S(n[2] * 4.3 + 2.1);
       const b = S(n[0] * 9 + n[1] * 4) * S(n[2] * 8 - n[1] * 5);
-      return 6.5 * smooth(0.15, 0.95, a) + 0.4 * b - 3 * smooth(0.2, 0.9, -a);
+      return (6.5 * smooth(0.15, 0.95, a) + 0.4 * b - 3 * smooth(0.2, 0.9, -a)) * (pl.hills ?? 1);
     }
     case 'ice': {
       // a bobsled half-pipe wraps the whole equator, with rolling ridges elsewhere
@@ -378,7 +371,7 @@ function buildMouths(pl, rand) {
 
 // props: decoration that is also cover. Colliders are capsules {a,b,r}
 function buildProps(pl, rand) {
-  const [count, ...types] = RECIPE[pl.kind] || [0];
+  const [count, ...types] = pl.props || RECIPE[pl.kind] || [0];
   const mine = [];
   for (let n = 0, tries = 0; n < count && tries < 900; tries++) {
     const p = surfacePoint(pl, rand), up = upAt(pl, p);
